@@ -23,7 +23,8 @@ pub const PACK_SHA256: &str = "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa
 /// Trang tải của VB-Audio (dự phòng khi tự động thất bại).
 /// SHA-256 của `VBCABLE_Setup_x64.exe` trong Pack46, kiểm lại ngay trước khi mở với quyền admin
 /// (thư mục giải nén nằm trong %LOCALAPPDATA%, người dùng ghi được).
-pub const SETUP_X64_SHA256: &str = "734c35dfa6d98f48782a451633ceb471166ec70d60482fd89a1123d0ee3c4f41";
+pub const SETUP_X64_SHA256: &str =
+    "734c35dfa6d98f48782a451633ceb471166ec70d60482fd89a1123d0ee3c4f41";
 pub const PACK_PAGE: &str = "https://vb-audio.com/Cable/";
 
 /// Trần cứng khi tải: gói thật chỉ ~1.3 MB.

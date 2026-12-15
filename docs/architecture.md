@@ -10,7 +10,7 @@ Cách tổ chức học theo playbook Arke (chỉ học cách tổ chức, khôn
 | `crates/stretch` | `timbre-stretch` | Signalsmith Stretch (C++ header-only) qua FFI viết tay | — | không |
 | `crates/dsp` | `timbre-dsp` | DSP thuần: `VoiceChain`, preset, Clear Mic, hiệu chỉnh; không I/O | `timbre-stretch` | không |
 | `crates/engine` | `timbre-engine` | cpal: mic → `Processor` → cable (+ nghe lại); ring buffer, bù lệch đồng hồ, đo mức | — (qua trait `Processor`) | không |
-| `crates/platform` | `timbre-platform` | Mọi lời gọi hệ điều hành/mạng: tải + kiểm SHA-256 + giải nén gói VB-Cable (`cable`), mở bộ cài với UAC (`elevate`: Windows thật, OS khác bản đứng thế trả `Unsupported`), thư mục dữ liệu (`paths`) | — | không |
+| `crates/platform` | `timbre-platform` | Mọi lời gọi hệ điều hành/mạng: tải + kiểm SHA-256 + giải nén gói VB-Cable (`cable`), mở bộ cài với UAC (`elevate`), khay hệ thống (`tray`, crate `tray-icon`), phím tắt toàn cục (`hotkey`, crate `global-hotkey`; kiểu `Chord` parse/format thuần), shortcut khởi động cùng Windows (`autostart`), một phiên duy nhất (`instance`), ẩn/hiện cửa sổ chính (`main_window`), thư mục dữ liệu (`paths`). Mỗi mục là facade + bản thật + `unported.rs` cho OS chưa port (`tray`/`hotkey` có bản thật cả macOS để dev) | — | không |
 | `crates/ui` | `timbre-ui` | Design system: token theo vai trò (`theme.rs`) + component dùng chung | GPUI | có |
 | `crates/app` | `timbre` | Library + bin: cửa sổ, ba tab, cài đặt, preset người dùng, nối engine ↔ UI | tất cả | có |
 | `crates/cli` | `timbre-cli` | Render WAV, liệt kê thiết bị, chạy live (không giao diện) | dsp, engine | không |
@@ -69,6 +69,42 @@ UI (render)  ◄── state ── TimbreApp ── tick(timer) ──► Sessi
 - Tham số gửi xuống = phần giọng của preset/chỉnh tay + phần mic (gain vào, lọc ồn, Clear Mic) là cài đặt riêng,
   không đổi khi chọn preset (`presets::merge`).
 
+## Chạy nền, khay, phím tắt (nhóm 1 của v2)
+
+- **Giữ app sống khi đóng cửa sổ.** `TimbreApp` (engine, timer) là view gốc của cửa sổ GPUI, huỷ cửa sổ là mất nó;
+  GPUI 0.3.11 cũng chưa có `hide` cho cửa sổ trên Windows (`Platform::hide` rỗng). Nên `window.on_window_should_close`
+  trả `false` rồi **ẩn** cửa sổ thay vì huỷ nó:
+  Windows ẩn bằng `platform::main_window` (`ShowWindow(SW_HIDE)` lên cửa sổ GPUI của chính tiến trình, lọc theo pid
+  vì class `Zed::Window` trùng với Zed thật; GPUI Windows chưa cài `hide`), macOS dùng `cx.hide()`. Mở lại từ khay:
+  `main_window::show` (Windows) hoặc `cx.activate(true)` + `window.activate_window()`. Cờ `quitting` cho `should_close`
+  trả `true` khi thoát thật. Không có khay (OS chưa port, hoặc tạo lỗi) thì X đóng thật. Lần X đầu hiện `Dialog` báo
+  "vẫn chạy ở khay" (Windows không có balloon trong `tray-icon`).
+- **Khay + phím tắt đi qua channel.** `Tray` và `Hotkeys` tạo trên luồng chính (nơi GPUI chạy vòng lặp message); timer
+  của `TimbreApp` (100 ms khi rảnh/ẩn, 33 ms khi đang vẽ) gọi `poll()` và xử lý trong `tick`, nên mọi thao tác tới state
+  qua cùng các method có `cx.notify()` như nút bấm. Timer chạy bằng `cx.spawn_in(window)` vì áp preset yêu thích cần
+  `&mut Window` (đồng bộ slider). Cửa sổ ẩn thì không `notify` (không vẽ); cờ `hidden` tự xoá khi cửa sổ active lại (macOS mở bằng Dock).
+  Thoát thật (`prepare_to_quit`): lưu nốt thay đổi chờ, dừng engine, gỡ khay + phím tắt.
+- **Phím tắt** lưu chuỗi ("Ctrl+Alt+V") trong `settings.json`; `Chord::parse/Display` ở platform có unit test, app không
+  thấy kiểu của `global-hotkey`. Đang ghi tổ hợp thì gỡ hết đăng ký (OS không nuốt phím), root view bắt `on_key_down`.
+  `Favorite(n)` chỉ đăng ký khi đã có preset yêu thích thứ n.
+- **Một phiên duy nhất** (`platform::instance`, chỉ Windows): `CreateMutexW` có tên quyết ai là phiên đầu; phiên hai
+  `SetEvent` vào event có tên rồi thoát; phiên đầu đọc event trong `tick` (cùng đường với menu "Mở Timbre"). Chọn event
+  thay vì `FindWindow` theo class vì class của GPUI trùng Zed. macOS: bản đứng thế.
+- **Khởi động cùng Windows** (`platform::autostart`): shortcut `.lnk` trong Startup (`IShellLinkW`, crate `windows` chỉ
+  trong platform vì `windows-sys` không có giao diện COM), chạy trên luồng COM riêng; tham số `--background` mở với
+  `WindowOptions { show: false }`.
+
+### Kết nối engine (`link.rs`)
+
+Máy trạng thái thuần `Link` (Off, Starting, Running, Waiting) tách khỏi GPUI/cpal và có unit test. `Engine::start` chạy
+ở luồng nền qua `background_executor` (liệt kê thiết bị + mở stream mất tới cả giây); mỗi lần khởi động có `generation`
+nên kết quả muộn của lần đã bị huỷ (tắt, đổi thiết bị) bị bỏ và session thừa dừng ở luồng nền. `Session` (và vì vậy
+`ChainProcessor`) phải `Send`: `VoiceChain` có thể chứa mô hình tract (`Rc`) nên `bridge.rs` bọc nó trong `MovedOnce`
+với `unsafe impl Send` có lý do; chỗ bảo đảm đúng là `timbre-dsp` (xem docs plan). Test `Send` ở `bridge.rs` chỉ canh các
+trường còn lại của `Session`. Chính sách lỗi: bấm tay mà lỗi → về Off + banner
+đỏ như cũ; tự bật lúc mở app hoặc dựng lại sau khi thiết bị rớt mà lỗi → ở lại Waiting, không banner. Waiting dò
+`list_inputs/list_outputs` mỗi 2 s (không chồng hai lần dò) và dựng lại khi `devices_present` đúng.
+
 ## Cài mic ảo (một nút)
 
 `app/src/cable_install.rs` chạy `timbre_platform::cable::prepare` + `launch` trên một thread tên `cable-install`;
@@ -83,9 +119,10 @@ Windows chưa kiểm bằng `cargo check -p timbre-platform --target x86_64-pc-w
 ## Chế độ minh hoạ cho dev
 
 `TIMBRE_DEMO=1` dùng thiết bị và số đo giả (không mở mic, không ghi cài đặt) để chụp màn hình;
-`TIMBRE_TAB=voice|mic|devices` mở thẳng một tab; `TIMBRE_DEMO_CABLE=missing|downloading|launched|failed|failed-hash|failed-uac`
+`TIMBRE_TAB=voice|mic|devices|settings` mở thẳng một tab; `TIMBRE_DEMO_STATE=waiting|starting|off` giả lập trạng thái kết nối; `TIMBRE_DEMO_CABLE=missing|downloading|launched|failed|failed-hash|failed-uac`
 (cùng `TIMBRE_DEMO=1`) giả lập nhánh Windows chưa có VB-Cable, không tải thật. Xem `crates/app/src/demo.rs`.
 
 ## Chưa có (so với playbook)
 
 - Bản sáng của palette, locale tiếng Anh, `[workspace.lints]`/`clippy.toml`, CI chụp cửa sổ: chưa làm.
+- Đổi thiết bị mặc định của hệ thống khi đang dùng "Mặc định": engine không tự dựng lại (chỉ xử lý thiết bị rớt).

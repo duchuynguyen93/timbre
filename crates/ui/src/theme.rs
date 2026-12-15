@@ -119,6 +119,8 @@ pub const GAIN_BAR_AREA_H: Pixels = px(96.);
 pub const GAIN_BAR_W: Pixels = px(20.);
 pub const DIALOG_W_S: Pixels = px(420.);
 pub const DIALOG_W_M: Pixels = px(520.);
+/// Rộng tối thiểu ô phím tắt.
+pub const HOTKEY_FIELD_W: Pixels = px(168.);
 /// Dải dB của đồng hồ mức: từ MIN_DB (đáy) đến 0 dBFS.
 pub const METER_MIN_DB: f32 = -60.0;
 

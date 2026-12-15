@@ -4,6 +4,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use timbre_dsp::{ChainParams, ClearMicParams, LatencyMode};
+use timbre_platform::hotkey::{Chord, Key, Mods};
 
 use crate::files;
 
@@ -44,6 +45,65 @@ impl MicSettings {
     }
 }
 
+/// Số preset yêu thích tối đa (ứng với phím 1..9).
+pub const MAX_FAVORITES: usize = 9;
+
+/// Phím tắt toàn cục, lưu dạng chuỗi ("Ctrl+Alt+V"). Chuỗi rỗng = chưa gán.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeySettings {
+    pub toggle_voice: String,
+    pub toggle_bypass: String,
+    /// Chỉ phím bổ trợ ("Ctrl+Alt"); số 1..9 đi kèm là preset yêu thích thứ n.
+    pub favorite_mods: String,
+}
+
+impl Default for HotkeySettings {
+    fn default() -> Self {
+        Self {
+            toggle_voice: "Ctrl+Alt+V".to_owned(),
+            toggle_bypass: "Ctrl+Alt+B".to_owned(),
+            favorite_mods: "Ctrl+Alt".to_owned(),
+        }
+    }
+}
+
+impl HotkeySettings {
+    pub fn toggle_voice_chord(&self) -> Option<Chord> {
+        Chord::parse(&self.toggle_voice)
+    }
+
+    pub fn toggle_bypass_chord(&self) -> Option<Chord> {
+        Chord::parse(&self.toggle_bypass)
+    }
+
+    /// Tổ hợp áp preset yêu thích thứ `n` (1..=9).
+    pub fn favorite_chord(&self, n: u8) -> Option<Chord> {
+        let mods = Mods::parse(&self.favorite_mods)?;
+        Chord::new(mods, Key::Digit(n))
+    }
+
+    /// Chuỗi hỏng (sửa tay file) → mặc định của riêng mục đó; chuỗi rỗng giữ nguyên (đã gỡ).
+    fn sanitized(mut self) -> Self {
+        let d = Self::default();
+        let voice_ok = Chord::parse(&self.toggle_voice).is_some();
+        let bypass_ok = Chord::parse(&self.toggle_bypass).is_some();
+        let mods_ok = Mods::parse(&self.favorite_mods)
+            .and_then(|m| Chord::new(m, Key::Digit(1)))
+            .is_some();
+        if !self.toggle_voice.is_empty() && !voice_ok {
+            self.toggle_voice = d.toggle_voice;
+        }
+        if !self.toggle_bypass.is_empty() && !bypass_ok {
+            self.toggle_bypass = d.toggle_bypass;
+        }
+        if !self.favorite_mods.is_empty() && !mods_ok {
+            self.favorite_mods = d.favorite_mods;
+        }
+        self
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -64,6 +124,17 @@ pub struct Settings {
     pub window: Option<(f32, f32)>,
     /// Đã đóng banner "chưa có mic ảo" ở đầu cửa sổ.
     pub cable_banner_dismissed: bool,
+    /// Nút X thoát hẳn thay vì ẩn xuống khay.
+    pub close_to_exit: bool,
+    /// Đã hiện lời báo "Timbre vẫn chạy ở khay" một lần.
+    pub tray_hint_shown: bool,
+    /// Mở app là tự bật đổi giọng nếu lần trước đang bật.
+    pub auto_voice_on_start: bool,
+    /// Lần trước người dùng để đổi giọng BẬT hay TẮT.
+    pub last_voice_on: bool,
+    pub hotkeys: HotkeySettings,
+    /// Id preset yêu thích theo thứ tự thêm (tối đa [`MAX_FAVORITES`]).
+    pub favorites: Vec<String>,
 }
 
 impl Default for Settings {
@@ -79,6 +150,12 @@ impl Default for Settings {
             mic: MicSettings::default(),
             window: None,
             cable_banner_dismissed: false,
+            close_to_exit: false,
+            tray_hint_shown: false,
+            auto_voice_on_start: false,
+            last_voice_on: false,
+            hotkeys: HotkeySettings::default(),
+            favorites: Vec::new(),
         }
     }
 }
@@ -104,6 +181,15 @@ impl Settings {
         self.window = self
             .window
             .filter(|(w, h)| w.is_finite() && h.is_finite() && *w >= 200.0 && *h >= 200.0);
+        self.hotkeys = self.hotkeys.sanitized();
+        // Bỏ trùng, giữ thứ tự thêm, cắt còn 9.
+        let mut seen = Vec::new();
+        for id in std::mem::take(&mut self.favorites) {
+            if !seen.contains(&id) && seen.len() < MAX_FAVORITES {
+                seen.push(id);
+            }
+        }
+        self.favorites = seen;
         self
     }
 
@@ -185,6 +271,47 @@ mod tests {
         assert_eq!(s.mic.input_gain_db, -12.0);
         assert_eq!(s.preset_id, DEFAULT_PRESET);
         assert_eq!(s.latency_mode, LatencyMode::Balanced);
+    }
+
+    #[test]
+    fn hotkey_defaults_parse() {
+        let h = HotkeySettings::default();
+        assert_eq!(h.toggle_voice_chord().unwrap().to_string(), "Ctrl+Alt+V");
+        assert_eq!(h.toggle_bypass_chord().unwrap().to_string(), "Ctrl+Alt+B");
+        assert_eq!(h.favorite_chord(3).unwrap().to_string(), "Ctrl+Alt+3");
+    }
+
+    #[test]
+    fn bad_hotkey_strings_fall_back_but_empty_stays_empty() {
+        let s = Settings::from_json(
+            r#"{"hotkeys": {"toggle_voice": "banana", "toggle_bypass": "", "favorite_mods": "V"}}"#,
+        )
+        .unwrap();
+        assert_eq!(s.hotkeys.toggle_voice, "Ctrl+Alt+V");
+        assert_eq!(s.hotkeys.toggle_bypass, "");
+        assert_eq!(s.hotkeys.favorite_mods, "Ctrl+Alt");
+        assert!(s.hotkeys.toggle_bypass_chord().is_none());
+    }
+
+    #[test]
+    fn favorites_deduped_and_capped() {
+        let ids: Vec<String> = (0..12).map(|i| format!("p{}", i % 11)).collect();
+        let json = serde_json::json!({ "favorites": ids }).to_string();
+        let s = Settings::from_json(&json).unwrap();
+        assert_eq!(s.favorites.len(), MAX_FAVORITES);
+        assert_eq!(s.favorites[0], "p0");
+        let mut sorted = s.favorites.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), s.favorites.len());
+    }
+
+    #[test]
+    fn new_fields_default_for_old_files() {
+        let s = Settings::from_json(r#"{"monitor_enabled": true}"#).unwrap();
+        assert!(!s.close_to_exit && !s.tray_hint_shown && !s.auto_voice_on_start);
+        assert!(!s.last_voice_on);
+        assert!(s.favorites.is_empty());
     }
 
     #[test]

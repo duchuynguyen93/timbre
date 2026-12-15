@@ -1,6 +1,5 @@
 //! In độ trễ Stretch (input + output) cho các cấu hình block/interval.
-use timbre_dsp::internals::make_stretch;
-use timbre_dsp::{LatencyMode, VoiceChain};
+use timbre_dsp::{DenoiseEngine, LatencyMode, VoiceChain};
 use timbre_stretch::Stretch;
 
 fn main() {
@@ -26,13 +25,12 @@ fn main() {
         LatencyMode::Balanced,
         LatencyMode::Quality,
     ] {
-        let s = make_stretch(m).latency();
-        let c = VoiceChain::new(m).latency_samples();
-        println!(
-            "{:?}: stretch {:.1} ms, tổng chuỗi (gồm lọc ồn) {:.1} ms",
-            m,
-            ms(s),
-            ms(c)
-        );
+        for e in [DenoiseEngine::Light, DenoiseEngine::Strong] {
+            let c = VoiceChain::with_denoise_offline(m, e).latency_samples();
+            println!(
+                "{m:?}/{e:?}: tổng chuỗi (gồm lọc ồn) {c} mẫu = {:.1} ms",
+                ms(c)
+            );
+        }
     }
 }

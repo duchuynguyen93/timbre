@@ -110,3 +110,35 @@ fn chain_is_send_and_warms_up_on_the_audio_thread() {
     .unwrap();
     assert_eq!(allocs, 0, "process cấp phát sau warm_up trên luồng audio");
 }
+
+#[test]
+fn strong_process_never_allocates_on_the_audio_thread() {
+    // DeepFilterNet chạy ở luồng nền (tract cấp phát); luồng gọi `process` không được cấp phát.
+    // Bộ đếm theo từng luồng nên cấp phát của luồng nền không tính.
+    let src = wideband_speech(2.0);
+    for mode in [LatencyMode::Low, LatencyMode::Balanced] {
+        let mut c = VoiceChain::with_denoise(mode, DenoiseEngine::Strong);
+        c.warm_up();
+        c.command(ChainCommand::SetParams(ChainParams {
+            denoise: true,
+            pitch_semitones: 3.0,
+            ..Default::default()
+        }));
+        let mut bufs: Vec<Vec<f32>> = [1usize, 255, 480, 1000, 4096]
+            .iter()
+            .map(|&n| vec![0.1; n])
+            .collect();
+        COUNT.with(|c| c.set(0));
+        ARMED.with(|a| a.set(true));
+        for chunk in src.chunks(4096) {
+            for b in &mut bufs {
+                for (d, s) in b.iter_mut().zip(chunk) {
+                    *d = *s;
+                }
+                c.process(b);
+            }
+        }
+        ARMED.with(|a| a.set(false));
+        assert_eq!(COUNT.with(|c| c.get()), 0, "{mode:?}: Strong cấp phát");
+    }
+}

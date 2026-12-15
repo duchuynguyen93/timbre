@@ -81,3 +81,16 @@ impl Session {
         self.engine.send(cmd)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_send<T: Send>() {}
+
+    /// `Session` (gồm `VoiceChain`) được dựng ở luồng nền rồi chuyển sang luồng audio: phải `Send`.
+    #[test]
+    fn session_crosses_threads() {
+        assert_send::<Session>();
+    }
+}

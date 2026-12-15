@@ -244,7 +244,6 @@ pub const BANNER_NO_CABLE_ACTION: &str = "Cài ngay";
 // Thông báo
 pub const SETTINGS_SAVE_FAILED: &str =
     "Không lưu được cài đặt. Kiểm tra quyền ghi thư mục cấu hình.";
-pub const DEVICE_LOST: &str = "Thiết bị âm thanh bị lỗi hoặc đã bị rút ra giữa chừng. Đã tắt đổi giọng; kiểm tra thiết bị rồi bật lại.";
 pub const ENGINE_BUSY: &str = "Không bật được đổi giọng. Thử lại sau vài giây.";
 
 fn dev_kind(kind: &str) -> &'static str {
@@ -271,6 +270,57 @@ pub fn engine_error(e: &EngineError) -> String {
         ),
         EngineError::Resampler(_) | EngineError::HostThread(_) => ENGINE_BUSY.to_owned(),
     }
+}
+
+// Trạng thái kết nối + khay
+pub const VOICE_STARTING: &str = "Đang khởi động…";
+pub const CHIP_WAITING: &str = "Đang chờ thiết bị…";
+
+pub fn tray_labels() -> timbre_platform::tray::TrayLabels {
+    timbre_platform::tray::TrayLabels {
+        tooltip: "Timbre".to_owned(),
+        voice_toggle: "Đổi giọng: Bật/Tắt".to_owned(),
+        favorites: "Preset yêu thích".to_owned(),
+        no_favorites: "Chưa có preset yêu thích".to_owned(),
+        open: "Mở Timbre".to_owned(),
+        quit: "Thoát".to_owned(),
+    }
+}
+
+// Đóng cửa sổ lần đầu
+pub const DLG_TRAY_TITLE: &str = "Timbre vẫn chạy ở khay hệ thống";
+pub const DLG_TRAY_BODY: &str = "Đóng cửa sổ chỉ ẩn Timbre xuống khay hệ thống để đổi giọng không bị ngắt. Bấm icon ở khay để mở lại; muốn thoát hẳn thì chọn “Thoát” trong menu khay, hoặc bật “Đóng cửa sổ là thoát hẳn” ở tab Cài đặt.";
+pub const DLG_TRAY_STAY: &str = "Ở lại";
+pub const DLG_TRAY_ACTION: &str = "Ẩn xuống khay";
+
+// Preset yêu thích
+pub const FAV_FULL: &str = "Đã đủ 9 preset yêu thích. Bỏ bớt một preset rồi thêm lại.";
+
+// Tab Cài đặt
+pub const TAB_SETTINGS: &str = "Cài đặt";
+pub const CARD_BACKGROUND: &str = "Chạy nền";
+pub const AUTOSTART: &str = "Khởi động cùng Windows";
+pub const AUTOSTART_HINT: &str = "Mở thẳng xuống khay khi đăng nhập, không hiện cửa sổ.";
+pub const AUTOSTART_FAILED: &str =
+    "Không đổi được khởi động cùng Windows. Kiểm tra quyền ghi thư mục Startup của bạn.";
+pub const AUTO_VOICE: &str = "Tự bật đổi giọng khi khởi động";
+pub const AUTO_VOICE_HINT: &str = "Nhớ trạng thái BẬT của lần trước và bật lại khi mở Timbre.";
+pub const CLOSE_TO_EXIT: &str = "Đóng cửa sổ là thoát hẳn";
+pub const CLOSE_TO_EXIT_HINT: &str = "Tắt: nút X chỉ ẩn Timbre xuống khay hệ thống.";
+pub const CARD_HOTKEYS: &str = "Phím tắt";
+pub const HOTKEY_HINT: &str = "Phím tắt chạy cả khi đang chơi game. Game mở bằng quyền quản trị có thể chặn chúng. Esc để huỷ khi đang ghi.";
+pub const HOTKEY_TOGGLE_VOICE: &str = "Bật/tắt đổi giọng";
+pub const HOTKEY_TOGGLE_BYPASS: &str = "Nghe giọng gốc (A/B)";
+pub const HOTKEY_FAVORITES: &str = "Preset yêu thích 1–9";
+pub const HOTKEY_UNSET: &str = "Chưa gán";
+pub const HOTKEY_CAPTURING: &str = "Bấm tổ hợp phím…";
+pub const HOTKEY_NEEDS_MOD: &str = "Cần giữ Ctrl, Alt hoặc Win cùng một phím khác.";
+pub const HOTKEY_NEEDS_DIGIT: &str = "Giữ phím bổ trợ rồi bấm một số từ 1 đến 9.";
+pub const HOTKEY_IN_USE: &str = "Tổ hợp này đang bị chương trình khác dùng. Chọn tổ hợp khác.";
+pub const HOTKEY_UNSUPPORTED: &str = "Hệ điều hành này chưa hỗ trợ phím tắt toàn cục.";
+
+pub fn hotkey_favorites_value(mods: &str) -> String {
+    format!("{mods}+1…9")
 }
 
 #[cfg(test)]

@@ -5,11 +5,37 @@ use std::rc::Rc;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
+use super::parts::icon;
 use crate::theme::{self, Role, StyledExt};
+
+type ToggleHandler = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// Ngôi sao "yêu thích" ở mép phải một dòng: sáng + số thứ tự khi đã chọn.
+pub struct StarToggle {
+    on: bool,
+    rank: Option<usize>,
+    on_toggle: ToggleHandler,
+}
+
+impl StarToggle {
+    /// `rank`: số thứ tự hiện cạnh sao khi `on` (bắt đầu từ 1).
+    pub fn new(
+        on: bool,
+        rank: Option<usize>,
+        on_toggle: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Self {
+        Self {
+            on,
+            rank,
+            on_toggle: Rc::new(on_toggle),
+        }
+    }
+}
 
 pub struct RadioOption {
     pub label: SharedString,
     pub hint: Option<SharedString>,
+    pub star: Option<StarToggle>,
 }
 
 impl RadioOption {
@@ -17,11 +43,17 @@ impl RadioOption {
         Self {
             label: label.into(),
             hint: None,
+            star: None,
         }
     }
 
     pub fn hint(mut self, hint: impl Into<SharedString>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+
+    pub fn star(mut self, star: StarToggle) -> Self {
+        self.star = Some(star);
         self
     }
 }
@@ -110,6 +142,43 @@ impl RenderOnce for RadioList {
                                 d.child(div().text_role(Role::Caption).child(h))
                             }),
                     )
+                    .when_some(opt.star, |d, star| {
+                        let toggle = star.on_toggle;
+                        let color = if star.on {
+                            theme::signal()
+                        } else {
+                            theme::text_subtle()
+                        };
+                        d.child(
+                            div()
+                                .id((self.id, 1000 + i))
+                                .h(theme::H24)
+                                .px(theme::S4)
+                                .flex_none()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(theme::S2)
+                                .rounded(theme::R4)
+                                .hover(|s| s.bg(theme::wash_strong()))
+                                // Chặn mouse-down để dòng cha không coi đây là cú bấm chọn preset.
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(move |_, w, cx| toggle(w, cx))
+                                .when_some(star.rank.filter(|_| star.on), |d, n| {
+                                    d.child(
+                                        div()
+                                            .text_role(Role::Mono)
+                                            .text_color(theme::signal())
+                                            .child(n.to_string()),
+                                    )
+                                })
+                                .child(icon(
+                                    if star.on { "star-fill" } else { "star" },
+                                    theme::ICON_S,
+                                    color,
+                                )),
+                        )
+                    })
             }))
     }
 }

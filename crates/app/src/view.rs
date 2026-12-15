@@ -2,6 +2,7 @@
 
 mod devices;
 mod mic;
+mod settings;
 mod voice;
 
 use gpui_kit::component::TitleBar;
@@ -14,6 +15,7 @@ use timbre_ui::{
 };
 
 use crate::app::{DialogState, Tab, TimbreApp};
+use crate::link::Phase;
 use crate::texts;
 
 /// Rộng của rãnh đồng hồ mức trên thanh trên cùng.
@@ -46,20 +48,20 @@ impl TimbreApp {
     }
 
     fn top_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let running = self.running();
+        let phase = self.phase();
         let e = cx.entity();
         let power = Button::new(
             "power",
-            if running {
-                texts::VOICE_ON
-            } else {
-                texts::VOICE_OFF
+            match phase {
+                Phase::Off => texts::VOICE_OFF,
+                Phase::Starting => texts::VOICE_STARTING,
+                Phase::Running | Phase::Waiting => texts::VOICE_ON,
             },
         )
-        .kind(if running {
-            ButtonKind::Primary
-        } else {
+        .kind(if phase == Phase::Off {
             ButtonKind::Secondary
+        } else {
+            ButtonKind::Primary
         })
         .height(theme::H_HERO)
         .icon("power")
@@ -88,6 +90,8 @@ impl TimbreApp {
             Some(s) => Chip::new(ChipKind::Neutral, texts::latency_chip(s.est_latency_ms)).mono(),
             None => Chip::new(ChipKind::Neutral, texts::LATENCY_OFF).mono(),
         };
+        let waiting =
+            (phase == Phase::Waiting).then(|| Chip::new(ChipKind::Warn, texts::CHIP_WAITING));
         let xruns = self
             .stats
             .as_ref()
@@ -113,6 +117,7 @@ impl TimbreApp {
                     .flex_row()
                     .items_center()
                     .gap(theme::S8)
+                    .children(waiting)
                     .child(latency)
                     .children(xruns),
             )
@@ -142,6 +147,7 @@ impl TimbreApp {
             texts::TAB_VOICE.into(),
             texts::TAB_MIC.into(),
             texts::TAB_DEVICES.into(),
+            texts::TAB_SETTINGS.into(),
         ];
         let selected = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
         div().px(theme::S24).py(theme::S16).flex().flex_row().child(
@@ -242,6 +248,27 @@ impl TimbreApp {
                     })),
                 )
             }
+            DialogState::TrayHint => {
+                let action = {
+                    let e = e.clone();
+                    move |_: &mut Window, app: &mut App| {
+                        e.update(app, |this, cx| this.confirm_tray_hint(cx));
+                    }
+                };
+                Some(
+                    Dialog::new(
+                        texts::DLG_TRAY_TITLE,
+                        DialogButtons::new(
+                            texts::DLG_TRAY_STAY,
+                            texts::DLG_TRAY_ACTION,
+                            cancel,
+                            action,
+                        ),
+                    )
+                    .focus(&self.dialog_focus)
+                    .child(div().text_role(Role::Body).child(texts::DLG_TRAY_BODY)),
+                )
+            }
             DialogState::ConfirmDelete { name, .. } => {
                 let action = {
                     let e = e.clone();
@@ -278,8 +305,16 @@ impl Render for TimbreApp {
             Tab::Voice => self.voice_page(cx).into_any_element(),
             Tab::Mic => self.mic_page(cx).into_any_element(),
             Tab::Devices => self.devices_page(cx).into_any_element(),
+            Tab::Settings => self.settings_page(cx).into_any_element(),
         };
+        let e = cx.entity();
         div()
+            .id("root")
+            .track_focus(&self.capture_focus)
+            // Đang ghi tổ hợp phím tắt: gom mọi phím về app.
+            .on_key_down(move |ev, _, app| {
+                e.update(app, |this, cx| this.on_capture_key(ev, cx));
+            })
             .relative()
             .size_full()
             .flex()

@@ -11,15 +11,17 @@ mod dynamics;
 mod eq3;
 mod params;
 mod preset;
+mod psola;
 mod reverb;
 mod status;
+mod strong;
 mod util;
 mod voice;
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
 pub use chain::{ChainCommand, VoiceChain};
-pub use params::{BandSource, ChainParams, ClearMicParams, LatencyMode};
+pub use params::{BandSource, ChainParams, ClearMicParams, DenoiseEngine, LatencyMode};
 pub use preset::{Preset, PresetGroup, UserPreset, builtin_presets};
 pub use status::{AtomicF32, CalibrationShared, CalibrationState, ChainStatus};
 

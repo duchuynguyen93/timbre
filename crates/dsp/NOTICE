@@ -1,0 +1,10 @@
+timbre-dsp bundles third-party components:
+
+DeepFilterNet 3 (libDF `deep_filter` v0.5.6, git tag v0.5.6 of
+https://github.com/Rikorose/DeepFilterNet) including the embedded DeepFilterNet3 ONNX
+model (models/DeepFilterNet3_onnx.tar.gz, compiled into the binary).
+Copyright (c) 2021 Hendrik Schroeter. Dual-licensed MIT OR Apache-2.0 (the repository README
+states that all content, code and the bundled models, is available under either license).
+It runs on tract (MIT OR Apache-2.0).
+
+RNNoise via nnnoiseless (BSD-3-Clause), Signalsmith Stretch (MIT) via timbre-stretch.

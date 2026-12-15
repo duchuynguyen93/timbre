@@ -9,8 +9,8 @@ mod wavio;
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::{Path, PathBuf};
 use timbre_dsp::{
-    BandSource, ChainParams, ClearMicParams, LatencyMode, Preset, SAMPLE_RATE, VoiceChain,
-    builtin_presets,
+    BandSource, ChainParams, ClearMicParams, DenoiseEngine, LatencyMode, Preset, SAMPLE_RATE,
+    VoiceChain, builtin_presets,
 };
 
 #[derive(Parser)]
@@ -59,6 +59,21 @@ impl From<LatencyArg> for LatencyMode {
 }
 
 #[derive(Clone, Copy, ValueEnum)]
+enum EngineArg {
+    Light,
+    Strong,
+}
+
+impl From<EngineArg> for DenoiseEngine {
+    fn from(e: EngineArg) -> Self {
+        match e {
+            EngineArg::Light => DenoiseEngine::Light,
+            EngineArg::Strong => DenoiseEngine::Strong,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
 enum SourceArg {
     Auto,
     Narrow4k,
@@ -87,6 +102,9 @@ struct RenderArgs {
     /// Bật lọc ồn.
     #[arg(long)]
     denoise: bool,
+    /// Bộ lọc ồn: light (RNNoise) hoặc strong (DeepFilterNet 3, trễ lớn hơn).
+    #[arg(long, value_enum, default_value = "light")]
+    denoise_engine: EngineArg,
     #[arg(long)]
     reverb: Option<f32>,
     #[arg(long)]
@@ -208,7 +226,13 @@ fn cmd_render(a: RenderArgs) -> Result<(), String> {
         input = render::degrade(&input, r)?;
         rate = r;
     }
-    let out = render::render(&input, p.clamped(), a.latency.into(), rate);
+    let out = render::render(
+        &input,
+        p.clamped(),
+        a.latency.into(),
+        a.denoise_engine.into(),
+        rate,
+    );
     wavio::write_wav(&a.output, &out)?;
     println!(
         "đã ghi {} ({:.2} s)",
@@ -230,7 +254,13 @@ fn cmd_render_all(input: &Path, outdir: &Path) -> Result<(), String> {
 
     println!("preset ({} file):", builtin_presets().len());
     for p in builtin_presets() {
-        let out = render::render(&src, p.params, LatencyMode::Balanced, SAMPLE_RATE);
+        let out = render::render(
+            &src,
+            p.params,
+            LatencyMode::Balanced,
+            DenoiseEngine::Light,
+            SAMPLE_RATE,
+        );
         write(&format!("{}.wav", p.id), &out)?;
     }
 
@@ -238,12 +268,24 @@ fn cmd_render_all(input: &Path, outdir: &Path) -> Result<(), String> {
     let natural = ChainParams::default();
     for (rate, tag) in [(8_000u32, "bt8k"), (16_000, "bt16k")] {
         let degraded = render::degrade(&src, rate)?;
-        let before = render::render(&degraded, natural, LatencyMode::Balanced, rate);
+        let before = render::render(
+            &degraded,
+            natural,
+            LatencyMode::Balanced,
+            DenoiseEngine::Light,
+            rate,
+        );
         let after_params = ChainParams {
             clear: clear_params(BandSource::Auto, 0.8),
             ..natural
         };
-        let after = render::render(&degraded, after_params, LatencyMode::Balanced, rate);
+        let after = render::render(
+            &degraded,
+            after_params,
+            LatencyMode::Balanced,
+            DenoiseEngine::Light,
+            rate,
+        );
         write(&format!("{tag}_before.wav"), &before)?;
         write(&format!("{tag}_after.wav"), &after)?;
     }
@@ -255,8 +297,38 @@ fn cmd_render_all(input: &Path, outdir: &Path) -> Result<(), String> {
         (LatencyMode::Balanced, "balanced"),
         (LatencyMode::Quality, "quality"),
     ] {
-        let out = render::render(&src, female, m, SAMPLE_RATE);
+        let out = render::render(&src, female, m, DenoiseEngine::Light, SAMPLE_RATE);
         write(&format!("female_latency_{tag}.wav"), &out)?;
+    }
+
+    println!("Low dùng PSOLA (nam trầm) + lọc ồn Nhẹ/Tốt (giọng + ồn tổng hợp, SNR 5 dB):");
+    let male_deep = find_preset("male_deep")?.params;
+    let out = render::render(
+        &src,
+        male_deep,
+        LatencyMode::Low,
+        DenoiseEngine::Light,
+        SAMPLE_RATE,
+    );
+    write("male_deep_latency_low.wav", &out)?;
+    let noisy = render::add_noise(&src, 5.0);
+    write("denoise_input.wav", &noisy)?;
+    let denoise_on = ChainParams {
+        denoise: true,
+        ..natural
+    };
+    for (engine, tag) in [
+        (DenoiseEngine::Light, "light"),
+        (DenoiseEngine::Strong, "strong"),
+    ] {
+        let out = render::render(
+            &noisy,
+            denoise_on,
+            LatencyMode::Balanced,
+            engine,
+            SAMPLE_RATE,
+        );
+        write(&format!("denoise_{tag}.wav"), &out)?;
     }
     Ok(())
 }
@@ -275,11 +347,13 @@ fn run() -> Result<(), String> {
                 (LatencyMode::Balanced, "balanced"),
                 (LatencyMode::Quality, "quality"),
             ] {
-                let n = VoiceChain::new(m).latency_samples();
-                println!(
-                    "{name:<9} {n:>6} mẫu = {:>6.1} ms (gồm 20 ms lọc ồn)",
-                    ms(n)
-                );
+                for (e, ename) in [
+                    (DenoiseEngine::Light, "light"),
+                    (DenoiseEngine::Strong, "strong"),
+                ] {
+                    let n = VoiceChain::with_denoise_offline(m, e).latency_samples();
+                    println!("{name:<9} lọc ồn {ename:<7} {n:>6} mẫu = {:>6.1} ms", ms(n));
+                }
             }
             Ok(())
         }

@@ -1,7 +1,9 @@
 //! Đo hệ số thời gian thực của VoiceChain ở preset nặng nhất.
 //! `cargo run -p timbre-dsp --release --example bench_chain`
 use std::time::Instant;
-use timbre_dsp::{BandSource, ChainCommand, ChainParams, ClearMicParams, LatencyMode, VoiceChain};
+use timbre_dsp::{
+    BandSource, ChainCommand, ChainParams, ClearMicParams, DenoiseEngine, LatencyMode, VoiceChain,
+};
 
 fn main() {
     let seconds = 60usize;
@@ -46,12 +48,16 @@ fn main() {
         ..Default::default()
     };
 
-    for mode in [
-        LatencyMode::Low,
-        LatencyMode::Balanced,
-        LatencyMode::Quality,
-    ] {
-        let mut c = VoiceChain::new(mode);
+    let configs = [
+        (LatencyMode::Low, DenoiseEngine::Light),
+        (LatencyMode::Balanced, DenoiseEngine::Light),
+        (LatencyMode::Quality, DenoiseEngine::Light),
+        (LatencyMode::Low, DenoiseEngine::Strong),
+        (LatencyMode::Balanced, DenoiseEngine::Strong),
+    ];
+    for (mode, engine) in configs {
+        // Strong chạy offline (chặn chờ luồng nền): thời gian đo gồm cả DeepFilterNet.
+        let mut c = VoiceChain::with_denoise_offline(mode, engine);
         c.command(ChainCommand::SetParams(heavy));
         let mut buf = x.clone();
         let t = Instant::now();
@@ -61,7 +67,7 @@ fn main() {
         let el = t.elapsed().as_secs_f64();
         let peak = buf.iter().fold(0.0f32, |m, v| m.max(v.abs()));
         println!(
-            "{mode:?}: {seconds} s trong {el:.2} s -> hệ số realtime {:.3} (peak {peak:.2})",
+            "{mode:?}/{engine:?}: {seconds} s trong {el:.2} s -> hệ số realtime {:.3} (peak {peak:.2})",
             el / seconds as f64
         );
     }

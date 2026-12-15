@@ -12,23 +12,29 @@ use timbre_dsp::{
     UserPreset,
 };
 use timbre_engine::{
-    DeviceInfo, EngineConfig, EngineStats, find_virtual_cable, list_inputs, list_outputs,
+    DeviceInfo, EngineConfig, EngineError, EngineStats, find_virtual_cable, list_inputs,
+    list_outputs,
 };
+use timbre_platform::hotkey::{Chord, Hotkeys, Key, Mods};
+use timbre_platform::instance;
+use timbre_platform::tray::{Tray, TrayEvent};
+use timbre_platform::{autostart, main_window};
 use timbre_ui::{db_from_peak, theme};
 
 use crate::bridge::Session;
 use crate::cable_install::{CableFail, CableJob, CableUi};
 use crate::files;
 use crate::knobs::{self, Knob};
+use crate::link::{self, Link, Needed, Outcome, Phase, StartTicket};
 use crate::meters::MeterState;
 use crate::presets::{self, UserStore};
-use crate::settings::{MicSettings, Settings};
+use crate::settings::{MAX_FAVORITES, MicSettings, Settings};
 use crate::texts;
 
 /// Nhịp poll khi engine chạy (~30 lần/s).
 const TICK_RUNNING: Duration = Duration::from_millis(33);
-/// Nhịp khi rảnh: chỉ để xử lý lưu trễ; không vẽ lại.
-const TICK_IDLE: Duration = Duration::from_millis(250);
+/// Nhịp khi rảnh (hoặc cửa sổ đang ẩn): xử lý lưu trễ, khay, phím tắt; không vẽ lại.
+const TICK_IDLE: Duration = Duration::from_millis(100);
 /// Lưu cài đặt sau chừng này im lặng kể từ lần chỉnh cuối.
 const SAVE_DELAY: Duration = Duration::from_millis(600);
 /// Thời gian chờ chuỗi DSP nhận lệnh hiệu chỉnh trước khi bỏ cuộc.
@@ -42,16 +48,18 @@ pub enum Tab {
     Voice,
     Mic,
     Devices,
+    Settings,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::Voice, Tab::Mic, Tab::Devices];
+    pub const ALL: [Tab; 4] = [Tab::Voice, Tab::Mic, Tab::Devices, Tab::Settings];
 
     pub fn from_env(s: &str) -> Option<Self> {
         match s {
             "voice" => Some(Self::Voice),
             "mic" => Some(Self::Mic),
             "devices" => Some(Self::Devices),
+            "settings" => Some(Self::Settings),
             _ => None,
         }
     }
@@ -86,6 +94,66 @@ pub enum DialogState {
         id: String,
         name: String,
     },
+    /// Lần đầu bấm X: báo Timbre sẽ chạy tiếp ở khay.
+    TrayHint,
+}
+
+/// Ô phím tắt trong tab Cài đặt.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HotkeySlot {
+    ToggleVoice,
+    ToggleBypass,
+    Favorites,
+}
+
+impl HotkeySlot {
+    pub fn index(self) -> usize {
+        match self {
+            Self::ToggleVoice => 0,
+            Self::ToggleBypass => 1,
+            Self::Favorites => 2,
+        }
+    }
+}
+
+/// Tag đăng ký phím tắt với platform: 0 = bật/tắt, 1 = A/B, 10 + n = yêu thích thứ n+1.
+const TAG_TOGGLE_VOICE: usize = 0;
+const TAG_TOGGLE_BYPASS: usize = 1;
+const TAG_FAVORITE_BASE: usize = 10;
+
+/// Việc đến từ ngoài cửa sổ (khay, phím tắt, phiên thứ hai).
+enum External {
+    ToggleVoice,
+    ToggleBypass,
+    Favorite(usize),
+    Open,
+    Quit,
+}
+
+/// Cách app được mở.
+pub struct Launch {
+    /// `--background`: mở thẳng xuống khay, không hiện cửa sổ.
+    pub background: bool,
+    /// Giữ suốt đời tiến trình để các phiên sau biết đã có phiên đang chạy.
+    pub guard: Option<instance::Guard>,
+}
+
+/// Mọi thứ cần để dựng một engine, đọc sẵn ở luồng UI rồi chuyển sang luồng nền.
+struct StartRequest {
+    input: Option<String>,
+    output: Option<String>,
+    monitor: Option<String>,
+    monitor_enabled: bool,
+    mode: LatencyMode,
+    params: ChainParams,
+    bypass: bool,
+}
+
+/// Kết quả luồng nền: session (hoặc lỗi) kèm danh sách thiết bị vừa liệt kê.
+struct Started {
+    result: Result<Session, EngineError>,
+    inputs: Vec<DeviceInfo>,
+    outputs: Vec<DeviceInfo>,
 }
 
 pub struct TimbreApp {
@@ -99,6 +167,7 @@ pub struct TimbreApp {
     pub voice: ChainParams,
 
     session: Option<Session>,
+    link: Link,
     pub bypass: bool,
     /// Chế độ minh hoạ của dev (xem demo.rs).
     demo: bool,
@@ -125,16 +194,31 @@ pub struct TimbreApp {
     /// Demo giả lập nhánh Windows (xem demo::cable_mode).
     cable_demo: bool,
 
+    tray: Option<Tray>,
+    hotkeys: Option<Hotkeys>,
+    /// Cảnh báo cạnh từng ô phím tắt (theo [`HotkeySlot::index`]).
+    pub hotkey_warn: [Option<&'static str>; 3],
+    pub capturing: Option<HotkeySlot>,
+    /// Ô phím tắt vừa sửa gần nhất (để cảnh báo trùng rơi vào ô mới sửa).
+    last_edited: Option<HotkeySlot>,
+    pub capture_focus: FocusHandle,
+    instance: Option<instance::Guard>,
+    /// Cửa sổ đang ẩn xuống khay: timer thôi vẽ lại.
+    hidden: bool,
+    quitting: bool,
+    pub autostart_on: bool,
+
     pub sliders: Vec<(Knob, Entity<SliderState>)>,
     pub scroll_voice: ScrollHandle,
     pub scroll_mic: ScrollHandle,
     pub scroll_devices: ScrollHandle,
+    pub scroll_settings: ScrollHandle,
     pub scroll_presets: ScrollHandle,
     _subs: Vec<Subscription>,
 }
 
 impl TimbreApp {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>, launch: Launch) -> Self {
         let dir = files::config_dir();
         let settings_path = dir.join("settings.json");
         let settings = Settings::load(&settings_path);
@@ -159,6 +243,7 @@ impl TimbreApp {
             presets: all,
             voice,
             session: None,
+            link: Link::new(),
             bypass: false,
             demo: crate::demo::enabled(),
             stats: None,
@@ -179,15 +264,27 @@ impl TimbreApp {
             cable_ui: CableUi::Idle,
             cable_job: None,
             cable_demo: false,
+            tray: None,
+            hotkeys: None,
+            hotkey_warn: [None; 3],
+            capturing: None,
+            last_edited: None,
+            capture_focus: cx.focus_handle(),
+            instance: launch.guard,
+            hidden: launch.background,
+            quitting: false,
+            autostart_on: false,
             sliders: Vec::new(),
             scroll_voice: ScrollHandle::new(),
             scroll_mic: ScrollHandle::new(),
             scroll_devices: ScrollHandle::new(),
+            scroll_settings: ScrollHandle::new(),
             scroll_presets: ScrollHandle::new(),
             _subs: Vec::new(),
         };
 
         if this.demo {
+            this.link = Link::forced(crate::demo::phase());
             crate::demo::apply_settings(&mut this);
             if let Some(ui) = crate::demo::cable_mode() {
                 this.cable_demo = true;
@@ -230,7 +327,7 @@ impl TimbreApp {
             this.tab = tab;
         }
         theme::tint_sliders(cx, this.tab_tint());
-        if this.demo {
+        if this.demo && this.link.phase() == Phase::Running {
             this.stats = Some(crate::demo::stats());
             this.cutoffs = (3_800.0, 3_800.0);
             this.meter_in.level_db = -21.0;
@@ -238,9 +335,45 @@ impl TimbreApp {
             this.meter_out.level_db = -15.0;
             this.meter_out.hold_db = -5.0;
         }
+        this.prune_favorites();
+        this.setup_background(window, cx);
         this.refresh_devices(cx);
-        this.start_timer(cx);
+        this.start_timer(window, cx);
+        if !this.demo && this.settings.auto_voice_on_start && this.settings.last_voice_on {
+            this.auto_turn_on(cx);
+        }
         this
+    }
+
+    /// Khay, phím tắt, nút X ẩn xuống khay, khởi động cùng máy. Gọi một lần lúc dựng, trên luồng chính.
+    fn setup_background(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match Tray::new(crate::assets::TRAY_ICON_PNG, &texts::tray_labels()) {
+            Ok(t) => self.tray = Some(t),
+            Err(e) => log::warn!("không tạo được khay hệ thống: {e}"),
+        }
+        match Hotkeys::new() {
+            Ok(h) => self.hotkeys = Some(h),
+            Err(e) => log::warn!("phím tắt toàn cục không dùng được: {e}"),
+        }
+        self.apply_hotkeys();
+        self.sync_tray_favorites();
+
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, app| {
+            weak.update(app, |this, cx| this.on_close_requested(window, cx))
+                .unwrap_or(true)
+        });
+
+        if self.demo {
+            return;
+        }
+        if autostart::supported() {
+            self.autostart_on = autostart::is_enabled();
+            if self.autostart_on {
+                // Làm mới shortcut: nếu exe đã được dời chỗ thì nó trỏ lại đúng.
+                self.write_autostart(true);
+            }
+        }
     }
 
     // ---- truy vấn thuần ------------------------------------------------------------------
@@ -250,8 +383,13 @@ impl TimbreApp {
         presets::merge(&self.voice, &self.settings.mic)
     }
 
+    /// Engine đang chạy thật (hoặc demo giả lập chạy).
     pub fn running(&self) -> bool {
-        self.session.is_some() || self.demo
+        self.link.phase() == Phase::Running
+    }
+
+    pub fn phase(&self) -> Phase {
+        self.link.phase()
     }
 
     pub fn current_preset(&self) -> Option<&Preset> {
@@ -303,14 +441,6 @@ impl TimbreApp {
         }
     }
 
-    /// Tên đầu ra thực sự dùng: lựa chọn của người dùng, hoặc cáp ảo nếu thấy.
-    pub fn effective_output(&self) -> Option<String> {
-        self.settings
-            .output
-            .clone()
-            .or_else(|| find_virtual_cable(&self.outputs).map(|d| d.name.clone()))
-    }
-
     pub fn cable(&self) -> Option<&DeviceInfo> {
         find_virtual_cable(&self.outputs)
     }
@@ -332,6 +462,7 @@ impl TimbreApp {
     // ---- thay đổi state ------------------------------------------------------------------
 
     pub fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.end_capture(cx);
         self.tab = tab;
         theme::tint_sliders(cx, self.tab_tint());
         cx.notify();
@@ -545,60 +676,173 @@ impl TimbreApp {
 
     // ---- engine --------------------------------------------------------------------------
 
+    /// Nút "Đổi giọng": bật nếu đang tắt, tắt nếu đang bật/khởi động/chờ thiết bị.
     pub fn toggle_engine(&mut self, cx: &mut Context<Self>) {
         if self.demo {
             return;
         }
-        if self.session.is_some() {
-            self.stop_engine();
+        if self.link.wanted() {
+            self.turn_off(cx);
         } else {
-            self.start_engine();
+            self.turn_on(cx);
         }
         cx.notify();
     }
 
-    fn restart_if_running(&mut self, cx: &mut Context<Self>) {
-        if self.session.is_some() {
-            self.stop_engine();
-            self.start_engine();
-            cx.notify();
+    fn turn_on(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        if let Some(ticket) = self.link.press_on() {
+            self.settings.last_voice_on = true;
+            self.save_soon();
+            self.spawn_start(ticket, None, cx);
         }
     }
 
-    fn stop_engine(&mut self) {
-        self.session = None;
+    /// Tự bật lúc mở app: thiết bị chưa sẵn thì ở lại "Đang chờ thiết bị…".
+    fn auto_turn_on(&mut self, cx: &mut Context<Self>) {
+        if let Some(ticket) = self.link.auto_on() {
+            self.spawn_start(ticket, None, cx);
+        }
+    }
+
+    fn turn_off(&mut self, cx: &mut Context<Self>) {
+        if self.link.press_off() {
+            self.drop_runtime(cx);
+        }
+        self.settings.last_voice_on = false;
+        self.save_soon();
+    }
+
+    /// Bỏ session hiện có (nếu có) và đưa trạng thái đo về rỗng. Session dừng ở luồng nền.
+    fn drop_runtime(&mut self, cx: &mut Context<Self>) {
+        if let Some(old) = self.session.take() {
+            Self::drop_in_background(old, cx);
+        }
+        self.reset_readouts();
+    }
+
+    fn reset_readouts(&mut self) {
         self.stats = None;
         self.cutoffs = (0.0, 0.0);
         self.calib = CalibUi::Idle;
     }
 
-    fn start_engine(&mut self) {
-        self.notice = None;
-        let config = EngineConfig {
+    /// `Engine::drop` chờ luồng audio dừng hẳn: để luồng nền làm, UI không khựng.
+    fn drop_in_background(session: Session, cx: &mut Context<Self>) {
+        cx.background_spawn(async move { drop(session) }).detach();
+    }
+
+    /// Đổi thiết bị / chế độ độ trễ / nghe lại khi đang bật: dựng lại engine với cài đặt mới.
+    fn restart_if_running(&mut self, cx: &mut Context<Self>) {
+        if let Some(ticket) = self.link.restart() {
+            let old = self.session.take();
+            self.reset_readouts();
+            self.spawn_start(ticket, old, cx);
+            cx.notify();
+        }
+    }
+
+    fn start_request(&self) -> StartRequest {
+        StartRequest {
             input: self.settings.input.clone(),
-            output: self.effective_output(),
+            output: self.settings.output.clone(),
             monitor: self.settings.monitor.clone(),
             monitor_enabled: self.settings.monitor_enabled,
-            ..EngineConfig::default()
-        };
-        match Session::start(
-            config,
-            self.settings.latency_mode,
-            self.merged(),
-            self.bypass,
-        ) {
-            Ok(s) => {
-                self.session = Some(s);
-                self.params_dirty = false;
+            mode: self.settings.latency_mode,
+            params: self.merged(),
+            bypass: self.bypass,
+        }
+    }
+
+    /// Dựng engine ở luồng nền (mở thiết bị có thể mất cả giây). `old` là session cũ cần đóng trước
+    /// khi mở lại cùng thiết bị. Liệt kê thiết bị cũng ở đó để chọn cáp ảo theo danh sách mới nhất.
+    fn spawn_start(&mut self, ticket: StartTicket, old: Option<Session>, cx: &mut Context<Self>) {
+        let req = self.start_request();
+        cx.spawn(async move |this, cx| {
+            let done = cx
+                .background_executor()
+                .spawn(async move {
+                    drop(old);
+                    let inputs = list_inputs();
+                    let outputs = list_outputs();
+                    let output = req
+                        .output
+                        .or_else(|| find_virtual_cable(&outputs).map(|d| d.name.clone()));
+                    let config = EngineConfig {
+                        input: req.input,
+                        output,
+                        monitor: req.monitor,
+                        monitor_enabled: req.monitor_enabled,
+                        ..EngineConfig::default()
+                    };
+                    let result = Session::start(config, req.mode, req.params, req.bypass);
+                    Started {
+                        result,
+                        inputs,
+                        outputs,
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| this.on_started(ticket, done, cx));
+        })
+        .detach();
+    }
+
+    fn on_started(&mut self, ticket: StartTicket, done: Started, cx: &mut Context<Self>) {
+        self.inputs = done.inputs;
+        self.outputs = done.outputs;
+        self.devices_loaded = true;
+        let outcome = self
+            .link
+            .started(ticket.generation, done.result.is_ok(), Instant::now());
+        match (outcome, done.result) {
+            (Outcome::Running, Ok(mut session)) => {
+                // Chỉnh trong lúc chờ khởi động thì gửi lại; lệnh bypass cũng vậy.
+                session.send(ChainCommand::SetBypass(self.bypass));
+                self.session = Some(session);
+                self.params_dirty = true;
                 self.last_tick = Instant::now();
             }
-            Err(e) => {
+            (Outcome::Stale, Ok(session)) => Self::drop_in_background(session, cx),
+            (Outcome::FailedManual, Err(e)) => {
                 log::warn!("không bật được engine: {e}");
                 self.notice = Some(Notice {
                     text: texts::engine_error(&e),
                 });
             }
+            (Outcome::FailedAuto, Err(e)) => log::info!("chưa nối lại được thiết bị: {e}"),
+            _ => {}
         }
+        cx.notify();
+    }
+
+    /// Đang chờ thiết bị: liệt kê ở luồng nền, đủ thì dựng lại engine.
+    fn spawn_probe(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let (ins, outs) = cx
+                .background_executor()
+                .spawn(async { (list_inputs(), list_outputs()) })
+                .await;
+            let _ = this.update(cx, |this, cx| this.on_probed(ins, outs, cx));
+        })
+        .detach();
+    }
+
+    fn on_probed(&mut self, ins: Vec<DeviceInfo>, outs: Vec<DeviceInfo>, cx: &mut Context<Self>) {
+        let need = Needed {
+            input: self.settings.input.as_deref(),
+            output: self.settings.output.as_deref(),
+            monitor: self.settings.monitor.as_deref(),
+            monitor_enabled: self.settings.monitor_enabled,
+        };
+        let present = link::devices_present(&need, &ins, &outs);
+        self.inputs = ins;
+        self.outputs = outs;
+        self.devices_loaded = true;
+        if let Some(ticket) = self.link.probed(present) {
+            self.spawn_start(ticket, None, cx);
+        }
+        cx.notify();
     }
 
     // ---- hiệu chỉnh ----------------------------------------------------------------------
@@ -640,6 +884,7 @@ impl TimbreApp {
     }
 
     pub fn open_save_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_capture(cx);
         let input = self.name_input("", window, cx);
         let sub = cx.subscribe(&input, |this, _, ev: &InputEvent, cx| {
             if matches!(ev, InputEvent::PressEnter { .. }) {
@@ -655,6 +900,7 @@ impl TimbreApp {
     }
 
     pub fn open_rename_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_capture(cx);
         let Some(p) = self
             .current_preset()
             .filter(|p| p.group == PresetGroup::User)
@@ -678,6 +924,7 @@ impl TimbreApp {
     }
 
     pub fn open_delete_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_capture(cx);
         let Some(p) = self
             .current_preset()
             .filter(|p| p.group == PresetGroup::User)
@@ -700,6 +947,10 @@ impl TimbreApp {
     fn reload_presets(&mut self) {
         self.user_presets = self.store.load_all();
         self.presets = presets::all_presets(&self.user_presets).into();
+        // Preset bị xoá thì rời danh sách yêu thích; đổi tên thì menu khay cập nhật tên mới.
+        self.prune_favorites();
+        self.sync_tray_favorites();
+        self.apply_hotkeys();
     }
 
     pub fn confirm_save_preset(&mut self, cx: &mut Context<Self>) {
@@ -787,14 +1038,305 @@ impl TimbreApp {
         cx.notify();
     }
 
+    // ---- cửa sổ ẩn/hiện, khay, thoát ------------------------------------------------------
+
+    /// Nút X (hoặc Alt+F4). Trả `true` = cho đóng thật (rồi app thoát), `false` = giữ cửa sổ.
+    /// GPUI không giữ app sống khi không còn cửa sổ nào (và `TimbreApp` sống trong cửa sổ), nên
+    /// "đóng" = ẩn cửa sổ đi chứ không huỷ nó: engine, timer, khay đều chạy tiếp.
+    fn on_close_requested(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.quitting || self.settings.close_to_exit || self.tray.is_none() {
+            // Không có khay thì ẩn đi là mất đường mở lại: đóng thật.
+            self.prepare_to_quit(cx);
+            return true;
+        }
+        self.end_capture(cx);
+        if self.settings.tray_hint_shown {
+            self.hide_window(cx);
+        } else {
+            self.dialog = DialogState::TrayHint;
+            self.dialog_focus.focus(window, cx);
+            cx.notify();
+        }
+        false
+    }
+
+    /// Windows: ẩn bằng platform (GPUI chưa có). macOS/khác: ẩn cả app qua GPUI.
+    fn hide_window(&mut self, cx: &mut Context<Self>) {
+        self.end_capture(cx);
+        if !main_window::hide() {
+            cx.hide();
+        }
+        self.hidden = true;
+    }
+
+    pub fn show_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !main_window::show() {
+            cx.activate(true);
+        }
+        window.activate_window();
+        self.hidden = false;
+        cx.notify();
+    }
+
+    /// Trước khi thoát thật: lưu nốt thay đổi còn chờ (lưu trễ 600 ms), dừng engine, gỡ khay và
+    /// phím tắt để không sót icon ma / phím bị giữ nếu entity không kịp drop.
+    fn prepare_to_quit(&mut self, cx: &mut Context<Self>) {
+        self.quitting = true;
+        self.save_now(cx);
+        self.session = None;
+        self.tray = None;
+        self.hotkeys = None;
+    }
+
+    /// Thoát thật: menu khay > Thoát.
+    pub fn quit_app(&mut self, cx: &mut Context<Self>) {
+        self.prepare_to_quit(cx);
+        cx.quit();
+    }
+
+    /// Bấm "Ẩn xuống khay" ở hộp thoại lần đầu.
+    pub fn confirm_tray_hint(&mut self, cx: &mut Context<Self>) {
+        self.settings.tray_hint_shown = true;
+        self.save_soon();
+        self.dialog = DialogState::None;
+        self.hide_window(cx);
+        cx.notify();
+    }
+
+    pub fn set_close_to_exit(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.settings.close_to_exit = on;
+        self.save_soon();
+        cx.notify();
+    }
+
+    pub fn set_auto_voice(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.settings.auto_voice_on_start = on;
+        self.save_soon();
+        cx.notify();
+    }
+
+    /// Có hiện tuỳ chọn "Khởi động cùng Windows" không (demo giả lập để chụp màn hình).
+    pub fn autostart_supported(&self) -> bool {
+        autostart::supported() || self.demo
+    }
+
+    fn write_autostart(&mut self, on: bool) -> bool {
+        let Ok(exe) = std::env::current_exe() else {
+            return false;
+        };
+        match autostart::set_enabled(on, &exe, "--background") {
+            Ok(()) => true,
+            Err(e) => {
+                log::warn!("không đổi được khởi động cùng máy: {e}");
+                false
+            }
+        }
+    }
+
+    pub fn set_autostart(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.demo || self.write_autostart(on) {
+            self.autostart_on = on;
+        } else {
+            self.notice = Some(Notice {
+                text: texts::AUTOSTART_FAILED.to_owned(),
+            });
+        }
+        cx.notify();
+    }
+
+    // ---- preset yêu thích ----------------------------------------------------------------
+
+    pub fn favorite_rank(&self, id: &str) -> Option<usize> {
+        self.settings
+            .favorites
+            .iter()
+            .position(|f| f == id)
+            .map(|i| i + 1)
+    }
+
+    pub fn toggle_favorite(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(i) = self.settings.favorites.iter().position(|f| f == id) {
+            self.settings.favorites.remove(i);
+        } else if self.settings.favorites.len() >= MAX_FAVORITES {
+            self.notice = Some(Notice {
+                text: texts::FAV_FULL.to_owned(),
+            });
+        } else {
+            self.settings.favorites.push(id.to_owned());
+        }
+        self.favorites_changed();
+        cx.notify();
+    }
+
+    /// Bỏ id không còn tồn tại (preset đã xoá).
+    fn prune_favorites(&mut self) {
+        let presets = &self.presets;
+        let before = self.settings.favorites.len();
+        self.settings
+            .favorites
+            .retain(|id| presets.iter().any(|p| &p.id == id));
+        if self.settings.favorites.len() != before {
+            self.save_soon();
+        }
+    }
+
+    fn favorites_changed(&mut self) {
+        self.save_soon();
+        self.sync_tray_favorites();
+        self.apply_hotkeys();
+    }
+
+    fn sync_tray_favorites(&mut self) {
+        let names: Vec<String> = self
+            .settings
+            .favorites
+            .iter()
+            .filter_map(|id| self.presets.iter().find(|p| &p.id == id))
+            .map(|p| p.name.clone())
+            .collect();
+        if let Some(t) = &mut self.tray {
+            t.set_favorites(&names);
+        }
+    }
+
+    // ---- phím tắt ------------------------------------------------------------------------
+
+    pub fn hotkeys_supported(&self) -> bool {
+        self.hotkeys.is_some() || self.demo
+    }
+
+    /// Chuỗi hiện trong ô phím tắt ("" = chưa gán).
+    pub fn hotkey_text(&self, slot: HotkeySlot) -> String {
+        let h = &self.settings.hotkeys;
+        match slot {
+            HotkeySlot::ToggleVoice => h.toggle_voice.clone(),
+            HotkeySlot::ToggleBypass => h.toggle_bypass.clone(),
+            HotkeySlot::Favorites if h.favorite_mods.is_empty() => String::new(),
+            HotkeySlot::Favorites => texts::hotkey_favorites_value(&h.favorite_mods),
+        }
+    }
+
+    /// Đăng ký lại toàn bộ phím tắt theo cài đặt; lỗi/trùng ghi vào `hotkey_warn` để UI cảnh báo.
+    fn apply_hotkeys(&mut self) {
+        let Some(h) = &mut self.hotkeys else { return };
+        self.hotkey_warn = [None; 3];
+        if self.capturing.is_some() {
+            // Đang ghi tổ hợp mới: gỡ hết để OS không nuốt phím.
+            h.set(&[]);
+            return;
+        }
+        let cfg = &self.settings.hotkeys;
+        let mut bindings: Vec<(usize, Chord)> = Vec::new();
+        if let Some(c) = cfg.toggle_voice_chord() {
+            bindings.push((TAG_TOGGLE_VOICE, c));
+        }
+        if let Some(c) = cfg.toggle_bypass_chord() {
+            bindings.push((TAG_TOGGLE_BYPASS, c));
+        }
+        // Chỉ chiếm Ctrl+Alt+n khi đã có preset yêu thích thứ n.
+        for n in 0..self.settings.favorites.len() {
+            if let Some(c) = u8::try_from(n + 1).ok().and_then(|k| cfg.favorite_chord(k)) {
+                bindings.push((TAG_FAVORITE_BASE + n, c));
+            }
+        }
+        // Tổ hợp trùng nhau: ô vừa sửa đăng ký sau cùng nên nó mới là ô bị cảnh báo.
+        let edited = self.last_edited;
+        let slot_of = |tag: usize| match tag {
+            TAG_TOGGLE_VOICE => HotkeySlot::ToggleVoice,
+            TAG_TOGGLE_BYPASS => HotkeySlot::ToggleBypass,
+            _ => HotkeySlot::Favorites,
+        };
+        bindings.sort_by_key(|(tag, _)| Some(slot_of(*tag)) == edited);
+        for (tag, result) in h.set(&bindings) {
+            if result.is_err() {
+                self.hotkey_warn[slot_of(tag).index()] = Some(texts::HOTKEY_IN_USE);
+            }
+        }
+    }
+
+    pub fn start_capture(&mut self, slot: HotkeySlot, window: &mut Window, cx: &mut Context<Self>) {
+        self.capturing = Some(slot);
+        self.hotkey_warn[slot.index()] = None;
+        self.apply_hotkeys();
+        self.capture_focus.focus(window, cx);
+        cx.notify();
+    }
+
+    fn stop_capture(&mut self, cx: &mut Context<Self>) {
+        self.capturing = None;
+        self.apply_hotkeys();
+        cx.notify();
+    }
+
+    /// Kết thúc việc ghi tổ hợp nếu đang ghi (đổi tab, mở dialog, ẩn cửa sổ): nếu không, phím tắt
+    /// toàn cục vẫn đang bị gỡ và phím kế tiếp bị hiểu nhầm là tổ hợp mới.
+    fn end_capture(&mut self, cx: &mut Context<Self>) {
+        if self.capturing.is_some() {
+            self.stop_capture(cx);
+        }
+    }
+
+    pub fn clear_hotkey(&mut self, slot: HotkeySlot, cx: &mut Context<Self>) {
+        let h = &mut self.settings.hotkeys;
+        match slot {
+            HotkeySlot::ToggleVoice => h.toggle_voice.clear(),
+            HotkeySlot::ToggleBypass => h.toggle_bypass.clear(),
+            HotkeySlot::Favorites => h.favorite_mods.clear(),
+        }
+        self.save_soon();
+        self.apply_hotkeys();
+        cx.notify();
+    }
+
+    /// Phím bấm khi đang ghi tổ hợp. Esc huỷ; thiếu phím bổ trợ thì nhắc và chờ tiếp.
+    pub fn on_capture_key(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) {
+        let Some(slot) = self.capturing else { return };
+        if ev.keystroke.key == "escape" {
+            self.stop_capture(cx);
+            return;
+        }
+        // Phím bổ trợ đứng một mình (hoặc phím lạ) không tạo được tổ hợp: chờ tiếp.
+        let Some(key) = Key::from_name(&ev.keystroke.key) else {
+            return;
+        };
+        let m = &ev.keystroke.modifiers;
+        let mods = Mods {
+            ctrl: m.control,
+            alt: m.alt,
+            shift: m.shift,
+            meta: m.platform,
+        };
+        let Some(chord) = Chord::new(mods, key) else {
+            self.hotkey_warn[slot.index()] = Some(texts::HOTKEY_NEEDS_MOD);
+            cx.notify();
+            return;
+        };
+        let h = &mut self.settings.hotkeys;
+        match slot {
+            HotkeySlot::ToggleVoice => h.toggle_voice = chord.to_string(),
+            HotkeySlot::ToggleBypass => h.toggle_bypass = chord.to_string(),
+            HotkeySlot::Favorites => {
+                if !matches!(key, Key::Digit(1..=9)) {
+                    self.hotkey_warn[slot.index()] = Some(texts::HOTKEY_NEEDS_DIGIT);
+                    cx.notify();
+                    return;
+                }
+                h.favorite_mods = mods.to_string();
+            }
+        }
+        self.last_edited = Some(slot);
+        self.save_soon();
+        self.stop_capture(cx);
+    }
+
     // ---- nhịp poll -----------------------------------------------------------------------
 
-    fn start_timer(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
+    fn start_timer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
             let mut wait = TICK_IDLE;
             loop {
                 cx.background_executor().timer(wait).await;
-                let Ok(next) = this.update(cx, |this, cx| this.tick(cx)) else {
+                let Ok(next) = this.update_in(cx, |this, window, cx| this.tick(window, cx)) else {
                     break;
                 };
                 wait = next;
@@ -803,11 +1345,68 @@ impl TimbreApp {
         .detach();
     }
 
-    /// Một nhịp: gửi tham số, đọc số đo, lưu trễ. Trả về nhịp kế tiếp.
-    fn tick(&mut self, cx: &mut Context<Self>) -> Duration {
+    /// Việc từ khay, phím tắt và phiên thứ hai.
+    fn poll_external(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut todo = Vec::new();
+        if let Some(t) = &self.tray {
+            for ev in t.poll() {
+                todo.push(match ev {
+                    TrayEvent::ToggleVoice => External::ToggleVoice,
+                    TrayEvent::Favorite(n) => External::Favorite(n),
+                    TrayEvent::Open => External::Open,
+                    TrayEvent::Quit => External::Quit,
+                });
+            }
+        }
+        if let Some(h) = &self.hotkeys {
+            for tag in h.poll() {
+                todo.push(match tag {
+                    TAG_TOGGLE_VOICE => External::ToggleVoice,
+                    TAG_TOGGLE_BYPASS => External::ToggleBypass,
+                    n => External::Favorite(n - TAG_FAVORITE_BASE),
+                });
+            }
+        }
+        if self
+            .instance
+            .as_ref()
+            .is_some_and(instance::Guard::take_show_request)
+        {
+            todo.push(External::Open);
+        }
+        for action in todo {
+            match action {
+                External::ToggleVoice => self.toggle_engine(cx),
+                External::ToggleBypass => {
+                    let on = !self.bypass;
+                    self.set_bypass(on, cx);
+                }
+                External::Favorite(n) => {
+                    if let Some(id) = self.settings.favorites.get(n).cloned() {
+                        self.select_preset(&id, window, cx);
+                    }
+                }
+                External::Open => self.show_window(window, cx),
+                External::Quit => self.quit_app(cx),
+            }
+        }
+    }
+
+    /// Một nhịp: nhận việc từ ngoài, gửi tham số, đọc số đo, lưu trễ. Trả về nhịp kế tiếp.
+    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Duration {
         let now = Instant::now();
         let dt = now.saturating_duration_since(self.last_tick);
         self.last_tick = now;
+
+        // macOS: mở lại không qua khay (Dock) thì cửa sổ đã hiện, đừng coi là còn ẩn.
+        if self.hidden && window.is_window_active() {
+            self.hidden = false;
+            cx.notify();
+        }
+        self.poll_external(window, cx);
+        if let Some(t) = &self.tray {
+            t.set_voice_on(self.link.wanted());
+        }
 
         if self.session.is_some() {
             self.tick_running(dt, cx);
@@ -820,19 +1419,29 @@ impl TimbreApp {
                 .update(theme::METER_MIN_DB, dt, theme::METER_MIN_DB);
             self.meter_out
                 .update(theme::METER_MIN_DB, dt, theme::METER_MIN_DB);
-            cx.notify();
+            self.redraw(cx);
         }
 
+        if !self.demo && self.link.due_probe(now) {
+            self.spawn_probe(cx);
+        }
         if self.save_due.is_some_and(|t| now >= t) {
             self.save_now(cx);
         }
         self.tick_cable(cx);
-        if self.session.is_some() {
+        if self.session.is_some() && !self.hidden {
             TICK_RUNNING
         } else if self.cable_job.is_some() {
             TICK_CABLE
         } else {
             TICK_IDLE
+        }
+    }
+
+    /// Vẽ lại, trừ khi cửa sổ đang ẩn.
+    fn redraw(&self, cx: &mut Context<Self>) {
+        if !self.hidden {
+            cx.notify();
         }
     }
 
@@ -860,10 +1469,9 @@ impl TimbreApp {
             if let Some(e) = &stats.error {
                 log::warn!("engine dừng: {e}");
             }
-            self.stop_engine();
-            self.notice = Some(Notice {
-                text: texts::DEVICE_LOST.to_owned(),
-            });
+            // Người dùng vẫn đang BẬT: chờ thiết bị về rồi tự dựng lại (không báo lỗi đỏ).
+            self.drop_runtime(cx);
+            self.link.engine_lost(Instant::now());
             cx.notify();
             return;
         }
@@ -898,6 +1506,6 @@ impl TimbreApp {
         }
         self.cutoffs = cutoffs;
         self.stats = Some(stats);
-        cx.notify();
+        self.redraw(cx);
     }
 }

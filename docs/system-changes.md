@@ -1,14 +1,16 @@
 # Timbre đổi gì trên máy bạn
 
 Mặc định: **không đổi gì ở hệ thống.** Timbre không cài driver, không sửa registry, không đổi thiết bị âm thanh
-mặc định của Windows, không chạy lúc khởi động máy, không cần quyền quản trị. Ngoại lệ duy nhất là nút
-"Cài mic ảo (VB-Cable)", chỉ chạy khi bạn bấm (xem mục Mic ảo).
+mặc định của Windows, không cần quyền quản trị. Hai việc chỉ xảy ra khi bạn chủ động: nút "Cài mic ảo
+(VB-Cable)" (xem mục Mic ảo) và tuỳ chọn "Khởi động cùng Windows", **tắt sẵn** (xem mục Chạy nền). Khi đang
+chạy, Timbre có icon ở khay hệ thống và đăng ký phím tắt toàn cục (xem mục Chạy nền).
 
 ## Timbre ghi ở đâu
 
 | Nơi | Nội dung |
 |---|---|
-| `%APPDATA%\Timbre\settings.json` | thiết bị đã chọn (theo tên), chế độ độ trễ, preset đang chọn, thông số giọng, cài đặt mic (gain, lọc ồn, Clear Mic), kích thước cửa sổ |
+| `%APPDATA%\Timbre\settings.json` | thiết bị đã chọn (theo tên), chế độ độ trễ, preset đang chọn, thông số giọng, cài đặt mic (gain, lọc ồn, Clear Mic), kích thước cửa sổ, phím tắt, danh sách preset yêu thích, tuỳ chọn chạy nền (đóng cửa sổ là thoát, tự bật đổi giọng, đã báo về khay chưa, lần trước bật hay tắt) |
+| `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Timbre.lnk` | chỉ có khi bạn bật "Khởi động cùng Windows": shortcut trỏ tới `Timbre.exe --background` |
 | `%APPDATA%\Timbre\presets\*.json` | preset của riêng bạn (mỗi preset một file) |
 | `%LOCALAPPDATA%\Timbre\timbre.log` | log chẩn đoán (tự cắt khi quá 1 MB) |
 | `%LOCALAPPDATA%\Timbre\vbcable\` | chỉ có khi bạn bấm "Cài mic ảo": `Pack46.zip` đã tải và thư mục `Pack46\` giải nén từ đó (bộ cài gốc của VB-Audio + driver) |
@@ -35,6 +37,26 @@ tự tải lại hay tự cập nhật.
 **Gỡ VB-Cable**: chạy lại `VBCABLE_Setup_x64.exe` (trong thư mục `vbcable\Pack46\` ở trên, hoặc từ gói tải về
 trên trang VB-Audio) > **Remove Driver**, rồi khởi động lại máy. Thư mục `%LOCALAPPDATA%\Timbre\vbcable\` xoá
 tay được bất cứ lúc nào (sau khi gỡ driver nếu bạn còn cần bộ cài để gỡ).
+
+## Chạy nền, khay, phím tắt, khởi động cùng Windows
+
+- **Khay hệ thống**: Timbre có icon ở khay (Windows) hoặc thanh menu (macOS khi dev). Bấm nút X trên cửa sổ chỉ
+  **ẩn** Timbre xuống khay, engine vẫn chạy; lần đầu có hộp thoại báo một lần. Thoát hẳn: menu khay > Thoát, hoặc
+  bật "Đóng cửa sổ là thoát hẳn" trong tab Cài đặt. Không có icon khay thì nút X đóng thật.
+- **Phím tắt toàn cục**: mặc định Ctrl+Alt+V (bật/tắt đổi giọng), Ctrl+Alt+B (nghe giọng gốc A/B), Ctrl+Alt+1..9
+  (preset yêu thích thứ n; chỉ chiếm phím khi đã có preset thứ n). Đăng ký trong tiến trình Timbre bằng API chuẩn
+  của hệ điều hành (`RegisterHotKey` trên Windows), không hook bàn phím, không đọc phím nào khác; đổi hoặc xoá được
+  trong tab Cài đặt. Đóng Timbre là phím tắt tự nhả.
+- **Khởi động cùng Windows** (tắt sẵn): bật thì Timbre tạo shortcut `Timbre.lnk` trong thư mục Startup của riêng
+  bạn (không cần quyền quản trị, không sửa registry), chạy `Timbre.exe --background` để mở thẳng xuống khay. Tắt
+  tuỳ chọn thì xoá shortcut. Mỗi lần mở với tuỳ chọn này, Timbre ghi lại shortcut để trỏ đúng nếu bạn dời chương
+  trình. Gỡ tay: xoá file shortcut ở trên (hoặc tắt trong Cài đặt Windows > Ứng dụng > Khởi động).
+- **Tự bật đổi giọng khi khởi động** (tắt sẵn): nhớ lần trước bạn để BẬT hay TẮT và bật lại khi mở Timbre. Nếu
+  thiết bị chưa sẵn lúc đó, Timbre hiện "Đang chờ thiết bị…" và tự bật khi thiết bị có mặt.
+- **Một phiên duy nhất**: mở Timbre lần hai thì phiên đang chạy hiện cửa sổ lên rồi phiên mới thoát. Dùng một
+  mutex và một event có tên (`Local\Timbre.*`) trong phiên đăng nhập của bạn; không mở cổng mạng, không ghi file.
+- **Tự nối lại**: khi mic/tai nghe bị rút lúc đang BẬT, Timbre dò danh sách thiết bị mỗi 2 giây (chỉ liệt kê thiết
+  bị, không mở mic) và tự dựng lại khi thiết bị đã chọn có mặt trở lại.
 
 ## Quyền
 

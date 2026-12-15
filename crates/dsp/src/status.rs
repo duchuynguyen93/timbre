@@ -32,6 +32,8 @@ pub struct ChainStatus {
     pub effective_cutoff_hz: AtomicF32,
     /// Xác suất có tiếng nói 0..1 (từ bộ lọc ồn).
     pub voice_activity: AtomicF32,
+    /// Số mẫu lọc ồn Strong đến muộn (tích luỹ, 0 = luồng nền theo kịp).
+    pub denoise_underruns: AtomicU32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

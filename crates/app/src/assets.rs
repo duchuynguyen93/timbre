@@ -35,6 +35,9 @@ icons!(
     "x",
 );
 
+/// Icon khay hệ thống (36 px, vẽ ở 18 pt trên màn Retina).
+pub const TRAY_ICON_PNG: &[u8] = include_bytes!("../assets/icon/timbre-tray.png");
+
 /// Font chính (Inter, OFL — xem assets/fonts/OFL-Inter.txt).
 pub const FONTS: [(&str, &[u8]); 1] = [("Inter", include_bytes!("../assets/fonts/Inter.ttf"))];
 

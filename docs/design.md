@@ -4,7 +4,7 @@ Hướng: **"phòng thu ban đêm"**. Nền graphite rất tối, bề mặt x�
 trạng thái), một màu nhấn cho giọng nói (san hô) và một màu riêng cho Clear Mic (xanh lam nhạt). Số liệu dùng
 font đơn cách. Mọi token nằm ở `crates/ui/src/theme.rs`; tài liệu này mô tả theo VAI TRÒ.
 
-Ảnh chụp: `docs/screenshots/tab-voice.png`, `tab-mic.png`, `tab-devices.png` (chụp bằng `TIMBRE_DEMO=1`); trạng thái cài mic ảo: `cable-missing.png`, `cable-downloading.png`,
+Ảnh chụp: `docs/screenshots/tab-voice.png`, `tab-mic.png`, `tab-devices.png`, `tab-settings.png`, `state-waiting.png` (`TIMBRE_DEMO_STATE=waiting`), `favorites-star.png` (ngôi sao + số thứ tự ở tab Giọng) (chụp bằng `TIMBRE_DEMO=1`); trạng thái cài mic ảo: `cable-missing.png`, `cable-downloading.png`,
 `cable-launched.png`, `cable-failed.png`, `cable-banner.png` (thêm `TIMBRE_DEMO_CABLE=...`).
 
 ## Màu theo vai trò
@@ -76,6 +76,8 @@ Tất cả là `RenderOnce`, nhận input tường minh, không biết app.
 | `GainBars` | 7 cột gain EQ ±6 dB cho kết quả hiệu chỉnh |
 | `Progress` | thanh tiến độ mảnh |
 | `Banner` + `BannerKind` | thông báo (Info/Warn/Danger/Clear) có icon, hành động, nút đóng |
+| `HotkeyField` | hàng nhãn + ô phím tắt (bấm để ghi, trạng thái Capturing viền san hô, cảnh báo màu `warn`) + nút x xoá |
+| `StarToggle` (trong `RadioOption`) | ngôi sao yêu thích cuối dòng: sáng san hô + số thứ tự khi đã chọn, mờ khi chưa; chặn mouse-down để không chọn preset |
 | `Chip` + `ChipKind` | nhãn trạng thái nhỏ ("Đã chỉnh", "Độ trễ ~N ms", "Xrun N") |
 | `Dialog` + `DialogButtons` | màn che + panel 420/520; nút góc phải "Huỷ" rồi hành động bằng động từ ("Xoá preset"); Esc huỷ, Enter làm |
 | `TextField` | ô nhập một dòng |

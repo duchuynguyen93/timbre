@@ -1,6 +1,7 @@
-//! Giọng: pitch + formant qua Signalsmith Stretch, kèm jitter cao độ.
+//! Giọng: pitch + formant, kèm jitter cao độ. Low dùng TD-PSOLA, còn lại Signalsmith Stretch.
 
 use crate::params::LatencyMode;
+use crate::psola::Psola;
 use crate::util::{BlockSmooth, Rng, pole_coef};
 use timbre_stretch::Stretch;
 
@@ -9,10 +10,11 @@ pub const CHUNK: usize = 256;
 
 /// Cấu hình Stretch theo chế độ độ trễ (số liệu đo ở `examples/latency_table.rs`).
 ///
-/// latency() của Stretch = block mẫu: Low 30 ms, Balanced 60 ms, Quality 120 ms
-/// (chưa tính 20 ms của lọc ồn). Block ngắn hơn 2880 mẫu không phân giải nổi hài
-/// của giọng nam ~100 Hz: dịch xuống cao độ bị sai (đo trên giọng `say -v Fred` và
-/// xung tổng hợp), nên Balanced không xuống dưới 60 ms.
+/// latency() của Stretch = block mẫu: Balanced 60 ms, Quality 120 ms (chưa tính lọc
+/// ồn). Block ngắn hơn 2880 mẫu không phân giải nổi hài của giọng nam ~100 Hz: dịch
+/// xuống cao độ bị sai (đo trên giọng `say -v Fred` và xung tổng hợp; block 30 ms lệch
+/// ~18%), nên Low không dùng Stretch mà dùng PSOLA (`psola.rs`, 25 ms). Hàm này vẫn
+/// trả Stretch 30 ms cho Low để bảng đo so sánh.
 pub fn make_stretch(mode: LatencyMode) -> Stretch {
     match mode {
         LatencyMode::Low => Stretch::new(1440, 360),
@@ -21,8 +23,13 @@ pub fn make_stretch(mode: LatencyMode) -> Stretch {
     }
 }
 
+enum Engine {
+    Stretch(Box<Stretch>),
+    Psola(Box<Psola>),
+}
+
 pub struct VoiceStage {
-    stretch: Stretch,
+    engine: Engine,
     pitch: BlockSmooth,
     formant: BlockSmooth,
     jitter: BlockSmooth,
@@ -36,11 +43,17 @@ pub struct VoiceStage {
 
 impl VoiceStage {
     pub fn new(mode: LatencyMode) -> Self {
-        let mut stretch = make_stretch(mode);
-        stretch.set_transpose_semitones(0.0);
-        stretch.set_formant_semitones(0.0);
+        let engine = match mode {
+            LatencyMode::Low => Engine::Psola(Box::default()),
+            _ => {
+                let mut stretch = make_stretch(mode);
+                stretch.set_transpose_semitones(0.0);
+                stretch.set_formant_semitones(0.0);
+                Engine::Stretch(Box::new(stretch))
+            }
+        };
         Self {
-            stretch,
+            engine,
             pitch: BlockSmooth::new(0.0, 0.02),
             formant: BlockSmooth::new(0.0, 0.02),
             jitter: BlockSmooth::new(0.0, 0.02),
@@ -54,7 +67,10 @@ impl VoiceStage {
     }
 
     pub fn latency(&self) -> usize {
-        self.stretch.latency()
+        match &self.engine {
+            Engine::Stretch(s) => s.latency(),
+            Engine::Psola(p) => p.latency(),
+        }
     }
 
     pub fn set_targets(&mut self, pitch_st: f32, formant_st: f32, jitter: f32) {
@@ -81,9 +97,17 @@ impl VoiceStage {
         }
         let wobble = (self.jit_lp * 5.0).clamp(-1.0, 1.0) * 0.6 * jitter;
 
-        self.stretch.set_transpose_semitones(pitch + wobble);
-        self.stretch.set_formant_semitones(formant);
-        self.scratch[..n].copy_from_slice(buf);
-        self.stretch.process(&self.scratch[..n], buf);
+        match &mut self.engine {
+            Engine::Stretch(stretch) => {
+                stretch.set_transpose_semitones(pitch + wobble);
+                stretch.set_formant_semitones(formant);
+                self.scratch[..n].copy_from_slice(buf);
+                stretch.process(&self.scratch[..n], buf);
+            }
+            Engine::Psola(p) => {
+                p.set(pitch + wobble, formant);
+                p.process(buf);
+            }
+        }
     }
 }

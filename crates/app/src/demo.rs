@@ -6,9 +6,20 @@ use timbre_engine::{DeviceInfo, EngineStats};
 
 use crate::app::TimbreApp;
 use crate::cable_install::{CableFail, CableUi};
+use crate::link::Phase;
 
 pub fn enabled() -> bool {
     std::env::var_os("TIMBRE_DEMO").is_some()
+}
+
+/// `TIMBRE_DEMO_STATE=waiting|starting` (cùng `TIMBRE_DEMO=1`): chụp trạng thái kết nối khác "đang chạy".
+pub fn phase() -> Phase {
+    match std::env::var("TIMBRE_DEMO_STATE").as_deref() {
+        Ok("waiting") => Phase::Waiting,
+        Ok("starting") => Phase::Starting,
+        Ok("off") => Phase::Off,
+        _ => Phase::Running,
+    }
 }
 
 pub const HFP_MIC: &str = "Headset Microphone (Bluetooth Hands-Free)";
@@ -93,4 +104,10 @@ pub fn apply_settings(app: &mut TimbreApp) {
     app.settings.mic.clear.source = BandSource::Narrow4k;
     app.settings.mic.clear.eq_gains_db = [1.5, 0.5, -1.0, -2.5, 1.0, 3.0, 4.0];
     app.settings.mic.denoise = true;
+    // Ngôi sao yêu thích trên vài preset (id dựng sẵn) để chụp màn hình.
+    app.settings.favorites = ["female", "natural"]
+        .iter()
+        .filter(|id| app.presets.iter().any(|p| p.id == **id))
+        .map(|id| (*id).to_owned())
+        .collect();
 }

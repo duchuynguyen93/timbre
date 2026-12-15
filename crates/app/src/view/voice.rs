@@ -5,8 +5,8 @@ use gpui_kit::*;
 use timbre_dsp::PresetGroup;
 use timbre_ui::theme::{self, Role, StyledExt};
 use timbre_ui::{
-    Button, ButtonKind, Card, Chip, ChipKind, ParamSlider, RadioList, RadioOption, Switch,
-    SwitchRow,
+    Button, ButtonKind, Card, Chip, ChipKind, ParamSlider, RadioList, RadioOption, StarToggle,
+    Switch, SwitchRow,
 };
 
 use crate::app::TimbreApp;
@@ -66,7 +66,15 @@ impl TimbreApp {
             let ids: Vec<String> = items.iter().map(|(id, _)| (*id).to_owned()).collect();
             let options = items
                 .iter()
-                .map(|(_, name)| RadioOption::new(name.to_string()))
+                .map(|(id, name)| {
+                    let rank = self.favorite_rank(id);
+                    let (e, id) = (e.clone(), (*id).to_owned());
+                    RadioOption::new(name.to_string()).star(StarToggle::new(
+                        rank.is_some(),
+                        rank,
+                        move |_, app| e.update(app, |this, cx| this.toggle_favorite(&id, cx)),
+                    ))
+                })
                 .collect();
             let e = e.clone();
             let list_id = match group {

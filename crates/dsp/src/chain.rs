@@ -8,15 +8,27 @@ use crate::clearmic::{ClearMic, NO_BWE_HZ};
 use crate::denoise::{self, Denoiser};
 use crate::dynamics::Dynamics;
 use crate::eq3::Eq3;
-use crate::params::{BandSource, ChainParams, LatencyMode};
+use crate::params::{BandSource, ChainParams, DenoiseEngine, LatencyMode};
 use crate::reverb::Reverb;
 use crate::status::{CalibrationShared, ChainStatus};
+use crate::strong::{self, StrongDenoiser};
 use crate::util::{Delay, SR, Smooth, db_to_lin};
 use crate::voice::{CHUNK, VoiceStage};
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// Biên độ tối đa vào chuỗi sau gain (16× toàn thang).
 const MAX_IN: f32 = 16.0;
+
+/// Trọng số wet của Strong theo `denoise_mix`: mức giảm ồn tối đa 0..40 dB
+/// (tương đương atten_lim của DeepFilterNet), wet = 1 - 10^(-dB/20); mix = 1 là không giới hạn.
+fn strong_weight(mix: f32) -> f32 {
+    if mix >= 0.999 {
+        1.0
+    } else {
+        1.0 - db_to_lin(-40.0 * mix)
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ChainCommand {
@@ -36,7 +48,13 @@ pub struct VoiceChain {
 
     in_gain: Smooth,
     hp: Biquad,
+    /// RNNoise: lọc ồn ở engine Light; ở Strong chỉ để lấy VAD (rất nhẹ).
     denoiser: Denoiser,
+    engine: DenoiseEngine,
+    strong: Option<StrongDenoiser>,
+    /// Số mẫu còn phải chờ sau khi bật Strong trước khi trộn bản đã lọc vào.
+    strong_hold: usize,
+    strong_wanted: bool,
     dn_mix: Smooth,
     bandwidth: BandwidthDetector,
     calibrator: Calibrator,
@@ -59,9 +77,32 @@ pub struct VoiceChain {
 }
 
 impl VoiceChain {
+    /// Chain với bộ lọc ồn Light (RNNoise).
     pub fn new(mode: LatencyMode) -> Self {
+        Self::with_denoise(mode, DenoiseEngine::Light)
+    }
+
+    /// Chain cho thời gian thực. `Strong` chạy DeepFilterNet trên luồng nền riêng
+    /// (độ trễ lớn hơn Light, xem `latency_samples`); dựng mất vài trăm ms nên đừng
+    /// gọi trên luồng audio/UI.
+    pub fn with_denoise(mode: LatencyMode, engine: DenoiseEngine) -> Self {
+        Self::build(mode, engine, false)
+    }
+
+    /// Như `with_denoise` nhưng Strong chạy model ngay trong `process` (cấp phát, KHÔNG
+    /// dùng cho audio thật): tất định, không luồng nền; dành cho render và test.
+    pub fn with_denoise_offline(mode: LatencyMode, engine: DenoiseEngine) -> Self {
+        Self::build(mode, engine, true)
+    }
+
+    fn build(mode: LatencyMode, engine: DenoiseEngine, offline: bool) -> Self {
         let voice = VoiceStage::new(mode);
-        let latency = denoise::LATENCY + voice.latency();
+        let strong = match engine {
+            DenoiseEngine::Light => None,
+            DenoiseEngine::Strong => Some(StrongDenoiser::new(offline)),
+        };
+        let denoise_latency = strong.as_ref().map_or(denoise::LATENCY, |s| s.latency());
+        let latency = denoise_latency + voice.latency();
         let params = ChainParams::default();
         let mut c = Self {
             params,
@@ -70,6 +111,10 @@ impl VoiceChain {
             in_gain: Smooth::new(1.0, 0.02),
             hp: Biquad::new(Coef::highpass(70.0, std::f32::consts::FRAC_1_SQRT_2)),
             denoiser: Denoiser::new(),
+            engine,
+            strong,
+            strong_hold: 0,
+            strong_wanted: false,
             dn_mix: Smooth::new(0.0, 0.02),
             bandwidth: BandwidthDetector::new(),
             calibrator: Calibrator::new(),
@@ -99,6 +144,10 @@ impl VoiceChain {
     /// hãy gọi `warm_up()` một lần trên luồng audio trước khi bắt đầu stream.
     /// Chỉ gọi khi chưa có âm thanh thật (nó chèn 30 ms im lặng vào chuỗi).
     pub fn warm_up(&mut self) {
+        if let Some(s) = &self.strong {
+            // DeepFilterNet được làm nóng ngay trên luồng nền lúc dựng; chỉ chờ xong.
+            s.wait_ready();
+        }
         let mut silence = [0.0f32; denoise::FRAME * 3];
         self.process(&mut silence);
     }
@@ -119,7 +168,11 @@ impl VoiceChain {
         }
     }
 
-    /// Tổng độ trễ (mẫu), gồm FIFO lọc ồn và Stretch.
+    pub fn denoise_engine(&self) -> DenoiseEngine {
+        self.engine
+    }
+
+    /// Tổng độ trễ (mẫu), gồm lọc ồn (theo engine) và tầng giọng.
     pub fn latency_samples(&self) -> usize {
         self.latency
     }
@@ -158,7 +211,29 @@ impl VoiceChain {
     fn apply(&mut self, n: usize) {
         let p = self.params;
         self.in_gain.set(db_to_lin(p.input_gain_db));
-        self.dn_mix.set(if p.denoise { p.denoise_mix } else { 0.0 });
+        let dn_target = match &mut self.strong {
+            None => {
+                if p.denoise {
+                    p.denoise_mix
+                } else {
+                    0.0
+                }
+            }
+            Some(s) => {
+                s.set_active(p.denoise);
+                if p.denoise && !self.strong_wanted {
+                    self.strong_hold = s.latency() + strong::WARM_SAMPLES;
+                }
+                self.strong_wanted = p.denoise;
+                self.strong_hold = self.strong_hold.saturating_sub(n);
+                if p.denoise && self.strong_hold == 0 {
+                    strong_weight(p.denoise_mix)
+                } else {
+                    0.0
+                }
+            }
+        };
+        self.dn_mix.set(dn_target);
         let fc = self.cutoff();
         self.status
             .effective_cutoff_hz
@@ -206,9 +281,24 @@ impl VoiceChain {
         self.status
             .detected_cutoff_hz
             .store(self.bandwidth.cutoff_hz());
-        for s in buf.iter_mut() {
-            let (wet, dry) = self.denoiser.process(*s);
-            *s = dry + self.dn_mix.next() * (wet - dry);
+        match &mut self.strong {
+            None => {
+                for s in buf.iter_mut() {
+                    let (wet, dry) = self.denoiser.process(*s);
+                    *s = dry + self.dn_mix.next() * (wet - dry);
+                }
+            }
+            Some(strong) => {
+                for s in buf.iter_mut() {
+                    // RNNoise chỉ chạy để có VAD; đầu ra của nó bỏ đi.
+                    self.denoiser.process(*s);
+                    let (wet, dry) = strong.process(*s);
+                    *s = dry + self.dn_mix.next() * (wet - dry);
+                }
+                self.status
+                    .denoise_underruns
+                    .store(strong.underruns(), Relaxed);
+            }
         }
         let vad = self.denoiser.vad();
         self.status.voice_activity.store(vad);

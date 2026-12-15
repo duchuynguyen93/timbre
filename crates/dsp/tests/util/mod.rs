@@ -4,7 +4,7 @@
 use realfft::RealFftPlanner;
 use std::f32::consts::TAU;
 use timbre_dsp::internals::{Biquad, Butter4, Coef};
-use timbre_dsp::{ChainCommand, ChainParams, LatencyMode, VoiceChain};
+use timbre_dsp::{ChainCommand, ChainParams, DenoiseEngine, LatencyMode, VoiceChain};
 
 pub const SR: f32 = 48_000.0;
 
@@ -148,6 +148,17 @@ pub fn new_chain(params: ChainParams) -> VoiceChain {
     c
 }
 
+/// Chain offline (Strong chạy tất định ngay trong process) với chế độ và engine chọn tuỳ ý.
+pub fn chain_with(mode: LatencyMode, engine: DenoiseEngine, params: ChainParams) -> VoiceChain {
+    let mut c = VoiceChain::with_denoise_offline(mode, engine);
+    c.command(ChainCommand::SetParams(params));
+    c
+}
+
+pub fn chain_mode(mode: LatencyMode, params: ChainParams) -> VoiceChain {
+    chain_with(mode, DenoiseEngine::Light, params)
+}
+
 /// YIN: trung vị f0 trên các khung 2048 mẫu có tiếng.
 pub fn yin_median(x: &[f32]) -> f32 {
     let mut f0s = yin_track(x);
@@ -261,4 +272,87 @@ pub fn centroid(spec: &[f32], lo: f32, hi: f32) -> f32 {
         den += p;
     }
     num / den.max(1e-20)
+}
+
+/// Đọc samples/linh.wav (16-bit mono 48 kHz, tạo bằng `say`, gitignore); None nếu chưa có.
+pub fn load_linh() -> Option<Vec<f32>> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../samples/linh.wav");
+    let b = std::fs::read(path).ok()?;
+    let mut i = 12;
+    while i + 8 <= b.len() {
+        let id = &b[i..i + 4];
+        let len = u32::from_le_bytes(b[i + 4..i + 8].try_into().ok()?) as usize;
+        if id == b"data" {
+            let end = (i + 8 + len).min(b.len());
+            return Some(
+                b[i + 8..end]
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| i16::from_le_bytes(*c) as f32 / 32768.0)
+                    .collect(),
+            );
+        }
+        i += 8 + len + (len & 1);
+    }
+    None
+}
+
+/// Giọng giả giống tiếng nói hơn `voiced`: f0 trượt + rung, formant đổi theo âm tiết (nguyên âm
+/// a/e/i/o/u xen kẽ), đường bao âm tiết, xen phụ âm xát; có khoảng nghỉ để model thấy cả đoạn chỉ ồn.
+pub fn speech_like(seconds: f32) -> Vec<f32> {
+    const VOW: [[f32; 3]; 5] = [
+        [730.0, 1090.0, 2440.0],
+        [530.0, 1840.0, 2480.0],
+        [270.0, 2290.0, 3010.0],
+        [570.0, 840.0, 2410.0],
+        [300.0, 870.0, 2240.0],
+    ];
+    let n = (seconds * SR) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut rng = TestRng(0xBEEF);
+    let mut hp = Butter4::highpass(3500.0);
+    let mut st = [(0.0f32, 0.0f32); 3];
+    let mut phase = 0.0f32;
+    let syl = 0.32f32; // giây/âm tiết
+    for (i, o) in out.iter_mut().enumerate() {
+        let t = i as f32 / SR;
+        let k = (t / syl) as usize;
+        let ph = (t / syl).fract();
+        let (v0, v1) = (VOW[k % 5], VOW[(k + 1) % 5]);
+        let mix = (ph / 0.5).min(1.0);
+        let f0 = 125.0 + 25.0 * (TAU * 0.7 * t).sin() + 3.0 * (TAU * 5.5 * t).sin();
+        phase += f0 / SR;
+        let mut x = 0.0;
+        if phase >= 1.0 {
+            phase -= 1.0;
+            x = 1.0;
+        }
+        let gl = if k % 6 >= 3 { 0.0 } else { 1.0 }; // âm tiết 4-6: xát rồi nghỉ
+        let env = if k % 6 == 5 {
+            0.0
+        } else if ph < 0.8 {
+            (ph / 0.08).min(1.0) * ((0.8 - ph) / 0.08).min(1.0)
+        } else {
+            0.0
+        };
+        let mut y = 0.0;
+        for f in 0..3 {
+            let fc = v0[f] + (v1[f] - v0[f]) * mix;
+            let bw = 70.0 + 40.0 * f as f32;
+            let (g, a1, a2) = resonator(fc, bw);
+            let s = g * x - a1 * st[f].0 - a2 * st[f].1;
+            st[f].1 = st[f].0;
+            st[f].0 = s;
+            y += s * [1.0, 0.6, 0.3][f];
+        }
+        let fric = if k % 6 == 3 && ph < 0.8 {
+            hp.process(rng.next()) * 0.3 * env
+        } else {
+            0.0
+        };
+        *o = y * 8.0 * env * gl + fric;
+    }
+    normalise_peak(&mut out, 0.4);
+    out
 }

@@ -3,5 +3,22 @@ name = "timbre-vc"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "Spike đổi giọng AI (RVC) qua onnxruntime — chưa gắn vào app"
 
 [dependencies]
+# Bản onnxruntime tải sẵn (feature mặc định `download-binaries`); Windows sau này bật `directml`.
+ort = "=2.0.0-rc.15"
+realfft = "3"
+rtrb = "0.4"
+thiserror = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+hound = "3.5"
+
+[features]
+# Mặc định chỉ CPU. Windows: --features directml. macOS thử CoreML: --features coreml.
+directml = ["ort/directml"]
+coreml = ["ort/coreml"]

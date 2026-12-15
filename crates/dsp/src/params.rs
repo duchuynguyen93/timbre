@@ -168,3 +168,13 @@ pub enum LatencyMode {
     Balanced,
     Quality,
 }
+
+/// Bộ lọc ồn của chuỗi; chọn lúc dựng chain vì độ trễ khác nhau.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DenoiseEngine {
+    /// RNNoise (nnnoiseless): nhẹ, trễ 20 ms.
+    #[default]
+    Light,
+    /// DeepFilterNet 3: sạch hơn, tốn CPU hơn, chạy trên luồng nền, trễ lớn hơn.
+    Strong,
+}
