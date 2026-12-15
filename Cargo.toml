@@ -10,9 +10,12 @@ authors = ["duchuynguyen93"]
 
 [profile.dev]
 opt-level = 1
+# Số dòng là đủ cho panic/log; debug info đầy đủ làm target phình nhiều GB (học từ Arke).
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
+debug = false
 
 [profile.release]
 lto = "thin"
