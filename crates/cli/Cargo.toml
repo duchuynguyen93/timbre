@@ -11,8 +11,11 @@ path = "src/main.rs"
 
 [dependencies]
 timbre-dsp = { path = "../dsp" }
+timbre-engine = { path = "../engine" }
 clap = { version = "4", features = ["derive"] }
 hound = "3.5"
 rubato = "5"
 # Adapter bắt buộc để đưa buffer vào rubato 5.
 audioadapter-buffers = "5"
+rtrb = "0.4"
+ctrlc = "3"

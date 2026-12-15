@@ -1,0 +1,9 @@
+Timbre phat giong da doi ra mot "mic ao". Tren Windows can VB-Audio Virtual Cable (mien phi, cai rieng):
+
+  https://vb-audio.com/Cable/
+
+Sau khi cai VB-Cable:
+  1. Trong Timbre, chon dau ra la "CABLE Input".
+  2. Trong Discord / Zalo / game, chon mic la "CABLE Output".
+
+Timbre khong dong goi VB-Cable.

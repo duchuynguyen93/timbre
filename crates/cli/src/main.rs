@@ -1,5 +1,6 @@
 //! timbre-cli: nghe thử preset bằng cách render WAV, đo độ trễ, xem số liệu.
 
+mod live;
 mod render;
 mod resample;
 mod stats;
@@ -32,6 +33,10 @@ enum Cmd {
     Render(RenderArgs),
     /// Render mọi preset + cặp Clear Mic + từng chế độ độ trễ ra thư mục.
     RenderAll { input: PathBuf, outdir: PathBuf },
+    /// Liệt kê thiết bị vào/ra.
+    Devices,
+    /// Chạy thời gian thực: mic -> preset -> cable/loa, in số liệu mỗi giây.
+    Live(LiveCli),
     /// Số liệu của một WAV (NaN, peak, RMS).
     Stats { file: PathBuf },
 }
@@ -93,6 +98,58 @@ struct RenderArgs {
     source_rate: Option<u32>,
     #[arg(long, value_enum, default_value = "balanced")]
     latency: LatencyArg,
+}
+
+#[derive(clap::Args)]
+struct LiveCli {
+    #[arg(long, default_value = "natural")]
+    preset: String,
+    /// Tên thiết bị thu (khớp chính xác); mặc định của hệ thống nếu bỏ trống.
+    #[arg(long)]
+    input: Option<String>,
+    /// Thiết bị phát chính (thường là VB-Cable).
+    #[arg(long)]
+    output: Option<String>,
+    /// Thiết bị nghe lại (tai nghe).
+    #[arg(long)]
+    monitor: Option<String>,
+    #[arg(long, value_enum, default_value = "balanced")]
+    latency: LatencyArg,
+    /// Bật Clear Mic.
+    #[arg(long)]
+    clear: bool,
+    /// Bật lọc ồn.
+    #[arg(long)]
+    denoise: bool,
+    /// Tự dừng sau N giây.
+    #[arg(long)]
+    seconds: Option<f32>,
+    /// Trả tín hiệu gốc (A/B).
+    #[arg(long)]
+    bypass: bool,
+    /// Ghi tín hiệu đã xử lý ra WAV.
+    #[arg(long)]
+    record: Option<PathBuf>,
+}
+
+fn cmd_live(a: LiveCli) -> Result<(), String> {
+    let mut p = find_preset(&a.preset)?.params;
+    if a.denoise {
+        p.denoise = true;
+    }
+    if a.clear {
+        p.clear = clear_params(BandSource::Auto, 0.8);
+    }
+    live::cmd_live(live::LiveArgs {
+        params: p.clamped(),
+        mode: a.latency.into(),
+        input: a.input,
+        output: a.output,
+        monitor: a.monitor,
+        seconds: a.seconds,
+        bypass: a.bypass,
+        record: a.record,
+    })
 }
 
 fn find_preset(id: &str) -> Result<Preset, String> {
@@ -228,6 +285,8 @@ fn run() -> Result<(), String> {
         }
         Cmd::Render(a) => cmd_render(a),
         Cmd::RenderAll { input, outdir } => cmd_render_all(&input, &outdir),
+        Cmd::Devices => live::cmd_devices(),
+        Cmd::Live(a) => cmd_live(a),
         Cmd::Stats { file } => stats::run(&file),
     }
 }
