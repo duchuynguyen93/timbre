@@ -287,7 +287,7 @@ impl TimbreApp {
                             .icon("rotate-ccw")
                             .disabled(!has_gains || busy)
                             .on_click({
-                                let e = e.clone();
+                                let e = e;
                                 move |_, _, app| {
                                     e.update(app, |this, cx| this.reset_calibration(cx))
                                 }

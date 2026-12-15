@@ -79,7 +79,7 @@ impl TimbreApp {
             .height(theme::H32)
             .icon("ear")
             .on_click({
-                let e = e.clone();
+                let e = e;
                 move |_, _, app| {
                     e.update(app, |this, cx| {
                         let on = !this.bypass;
@@ -235,7 +235,7 @@ impl TimbreApp {
             DialogState::None => None,
             DialogState::SavePreset { input, error } => {
                 let action = {
-                    let e = e.clone();
+                    let e = e;
                     move |_: &mut Window, app: &mut App| {
                         e.update(app, |this, cx| this.confirm_save_preset(cx));
                     }
@@ -266,7 +266,7 @@ impl TimbreApp {
             }
             DialogState::Rename { input, error, .. } => {
                 let action = {
-                    let e = e.clone();
+                    let e = e;
                     move |_: &mut Window, app: &mut App| {
                         e.update(app, |this, cx| this.confirm_rename_preset(cx));
                     }
@@ -292,7 +292,7 @@ impl TimbreApp {
             }
             DialogState::RenameClip { input, error, .. } => {
                 let action = {
-                    let e = e.clone();
+                    let e = e;
                     move |_: &mut Window, app: &mut App| {
                         e.update(app, |this, cx| this.confirm_rename_clip(cx));
                     }
@@ -318,7 +318,7 @@ impl TimbreApp {
             }
             DialogState::TrayHint => {
                 let action = {
-                    let e = e.clone();
+                    let e = e;
                     move |_: &mut Window, app: &mut App| {
                         e.update(app, |this, cx| this.confirm_tray_hint(cx));
                     }
@@ -339,7 +339,7 @@ impl TimbreApp {
             }
             DialogState::ConfirmDelete { name, .. } => {
                 let action = {
-                    let e = e.clone();
+                    let e = e;
                     move |_: &mut Window, app: &mut App| {
                         e.update(app, |this, cx| this.confirm_delete_preset(cx));
                     }

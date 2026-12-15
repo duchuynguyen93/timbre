@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "hàm phụ của test: panic = test hỏng")]
+
 mod util;
 use timbre_dsp::*;
 use util::*;

@@ -6,6 +6,8 @@
 //!       --seconds 10 --gain 1.0
 //!
 //! Warning: with speakers as output and a mic in the room this will feed back. Use headphones.
+#![expect(clippy::print_stdout, reason = "example in thông số ra terminal")]
+#![expect(clippy::print_stderr, reason = "example báo lỗi ra terminal")]
 
 use std::time::{Duration, Instant};
 

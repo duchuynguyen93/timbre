@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Signalsmith Stretch (C++, MIT) vendored, mono wrapper for pitch/formant shifting"
 
+[lints]
+workspace = true
+
 [dependencies]
 
 [build-dependencies]

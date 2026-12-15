@@ -174,7 +174,10 @@ mod tests {
 
     /// Runs the real capture chain and playout over two independent clocks. `in_rate` / `out_rate`
     /// are the true clock rates, `in_nominal` / `out_nominal` what the devices claim.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "mô phỏng trong test, tham số phẳng cho dễ đọc"
+    )]
     fn simulate(
         in_nominal: u32,
         in_rate: f64,
@@ -198,7 +201,7 @@ mod tests {
             Passthrough,
             cmd_c,
             vec![prod],
-            shared.clone(),
+            Arc::clone(&shared),
         )
         .unwrap();
         let mut playout = Playout::new(cons, out_nominal, target).unwrap();

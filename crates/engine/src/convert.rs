@@ -28,7 +28,7 @@ impl Sample32 for i16 {
         if v.is_nan() {
             0
         } else {
-            (v.clamp(-1.0, 1.0) * 32767.0).round() as i16
+            (v.clamp(-1.0, 1.0) * 32767.0).round() as Self
         }
     }
 }
@@ -43,7 +43,7 @@ impl Sample32 for u16 {
         if v.is_nan() {
             32768
         } else {
-            (v.clamp(-1.0, 1.0) * 32767.0 + 32768.0).round() as u16
+            (v.clamp(-1.0, 1.0) * 32767.0 + 32768.0).round() as Self
         }
     }
 }

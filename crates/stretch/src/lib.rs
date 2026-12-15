@@ -34,7 +34,8 @@ pub struct Stretch {
     h: *mut Handle,
 }
 
-// Handle chỉ được dùng từ một luồng tại một thời điểm (`&mut self`).
+// SAFETY: handle chỉ được dùng từ một luồng tại một thời điểm (`&mut self`), không có trạng thái
+// thread-local nào bên C++.
 unsafe impl Send for Stretch {}
 
 fn semitones_to_factor(st: f32) -> f32 {
@@ -49,22 +50,32 @@ impl Stretch {
 
     /// Cấu hình tay: `block` và `interval` tính bằng mẫu.
     pub fn new(block: usize, interval: usize) -> Self {
-        Self::from_raw(unsafe { timbre_stretch_create(block as c_int, interval as c_int) })
+        // SAFETY: hàm C++ chỉ nhận hai số nguyên, trả con trỏ mới (hoặc null, `from_raw` kiểm).
+        let h = unsafe { timbre_stretch_create(block as c_int, interval as c_int) };
+        Self::from_raw(h)
     }
 
     /// Preset mặc định của Signalsmith (block 0.12 s, interval 0.03 s).
     pub fn preset_default(sample_rate: f32) -> Self {
-        Self::from_raw(unsafe { timbre_stretch_create_preset_default(sample_rate) })
+        // SAFETY: hàm C++ chỉ nhận một số thực, trả con trỏ mới (hoặc null, `from_raw` kiểm).
+        let h = unsafe { timbre_stretch_create_preset_default(sample_rate) };
+        Self::from_raw(h)
     }
 
     /// Preset rẻ hơn (block 0.1 s, interval 0.04 s, chia tải tính toán).
     pub fn preset_cheaper(sample_rate: f32) -> Self {
-        Self::from_raw(unsafe { timbre_stretch_create_preset_cheaper(sample_rate) })
+        // SAFETY: hàm C++ chỉ nhận một số thực, trả con trỏ mới (hoặc null, `from_raw` kiểm).
+        let h = unsafe { timbre_stretch_create_preset_cheaper(sample_rate) };
+        Self::from_raw(h)
     }
 
     /// Tổng độ trễ (input + output) tính bằng mẫu.
     pub fn latency(&self) -> usize {
-        unsafe { timbre_stretch_input_latency(self.h) + timbre_stretch_output_latency(self.h) }
+        // SAFETY: `self.h` khác null và còn sống đến khi `Drop`.
+        let input = unsafe { timbre_stretch_input_latency(self.h) };
+        // SAFETY: như trên.
+        let output = unsafe { timbre_stretch_output_latency(self.h) };
+        input + output
     }
 
     pub fn set_transpose_semitones(&mut self, semitones: f32) {
@@ -72,18 +83,22 @@ impl Stretch {
     }
 
     pub fn set_transpose_factor(&mut self, factor: f32) {
+        // SAFETY: `self.h` khác null và còn sống; `&mut self` bảo đảm không ai dùng đồng thời.
         unsafe { timbre_stretch_set_transpose_factor(self.h, factor, 0.0) }
     }
 
     /// Dịch formant; `compensate_pitch = true` để formant độc lập với transpose.
     pub fn set_formant_semitones(&mut self, semitones: f32) {
+        let factor = semitones_to_factor(semitones);
+        // SAFETY: `self.h` khác null và còn sống; `&mut self` bảo đảm không ai dùng đồng thời.
         unsafe {
-            timbre_stretch_set_formant_factor(self.h, semitones_to_factor(semitones), 1);
+            timbre_stretch_set_formant_factor(self.h, factor, 1);
         }
     }
 
     /// Ước lượng f0 cho phân tích formant; 0 = tự dò.
     pub fn set_formant_base(&mut self, hz: f32) {
+        // SAFETY: `self.h` khác null và còn sống; `&mut self` bảo đảm không ai dùng đồng thời.
         unsafe { timbre_stretch_set_formant_base(self.h, hz) }
     }
 
@@ -93,7 +108,8 @@ impl Stretch {
         if input.is_empty() {
             return;
         }
-        // Wrapper C++ nhận con trỏ không const nhưng chỉ đọc input.
+        // SAFETY: `self.h` khác null và còn sống; hai slice cùng độ dài `len` và hợp lệ suốt lời gọi.
+        // Wrapper C++ nhận con trỏ không const nhưng chỉ đọc input, nên `cast_mut` không gây ghi.
         unsafe {
             timbre_stretch_process(
                 self.h,
@@ -106,12 +122,14 @@ impl Stretch {
     }
 
     pub fn reset(&mut self) {
+        // SAFETY: `self.h` khác null và còn sống; `&mut self` bảo đảm không ai dùng đồng thời.
         unsafe { timbre_stretch_reset(self.h) }
     }
 }
 
 impl Drop for Stretch {
     fn drop(&mut self) {
+        // SAFETY: `self.h` do `timbre_stretch_create*` trả về và chưa bị huỷ; `Drop` chạy đúng một lần.
         unsafe { timbre_stretch_destroy(self.h) }
     }
 }

@@ -159,7 +159,7 @@ mod tests {
             Gain(1.0),
             cmd_c,
             vec![out_p],
-            shared.clone(),
+            Arc::clone(&shared),
         )
         .unwrap();
         (c, cmd_p, out_c, shared)
@@ -219,8 +219,15 @@ mod tests {
         let _ = cmd_p;
         let (out_p, mut out_c) = RingBuffer::new(100);
         let shared = Arc::new(Shared::default());
-        let mut c =
-            CaptureChain::new(1, 48_000, Gain(1.0), cmd_c, vec![out_p], shared.clone()).unwrap();
+        let mut c = CaptureChain::new(
+            1,
+            48_000,
+            Gain(1.0),
+            cmd_c,
+            vec![out_p],
+            Arc::clone(&shared),
+        )
+        .unwrap();
         let data: Vec<f32> = (0..250).map(|i| i as f32).collect();
         c.push(&data);
         assert_eq!(shared.dropped.load(Relaxed), 150);

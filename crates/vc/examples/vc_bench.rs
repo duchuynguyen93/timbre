@@ -6,6 +6,10 @@
 //! Biến môi trường: VC_THREADS (4) · VC_VOICE=cost|light (cost) · VC_F0=rmvpe|yin (rmvpe)
 //!   VC_CPU=1 (đo thời gian CPU của luồng, dùng với VC_THREADS=1 khi máy đang tải)
 //!   VC_BLOCKS="100,160,240,400" (ms) · VC_LEFT=200 · VC_RIGHT=0 · VC_SEMI=0 · VC_SECONDS=8 · VC_ENGINE=1
+#![expect(clippy::print_stdout, reason = "công cụ đo in kết quả ra terminal")]
+#![expect(clippy::print_stderr, reason = "công cụ đo báo lỗi ra terminal")]
+#![expect(clippy::unwrap_used, reason = "công cụ đo: panic = dừng đo")]
+#![expect(clippy::expect_used, reason = "công cụ đo: panic = dừng đo")]
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -200,7 +204,7 @@ fn main() {
         let b = blocks[0];
         let opts = VcOptions {
             block_ms: b,
-            ..base.clone()
+            ..base
         };
         let mut e = VcEngine::load(&content, &f0m, &voice, opts).expect("engine");
         println!(

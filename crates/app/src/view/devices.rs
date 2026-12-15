@@ -91,7 +91,7 @@ impl TimbreApp {
         title: &'static str,
         list_id: &'static str,
         c: Choices,
-        on_pick: impl Fn(&mut TimbreApp, Option<String>, &mut Context<TimbreApp>) + 'static,
+        on_pick: impl Fn(&mut Self, Option<String>, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) -> Card {
         let e = cx.entity();
@@ -160,7 +160,7 @@ impl TimbreApp {
                     Button::new("cancel-cable", texts::t().cable_cancel_btn)
                         .kind(ButtonKind::Secondary)
                         .on_click({
-                            let e = e.clone();
+                            let e = e;
                             move |_, _, app| {
                                 e.update(app, |this, cx| this.cancel_cable_install(cx));
                             }
@@ -177,7 +177,7 @@ impl TimbreApp {
                         .kind(ButtonKind::Primary)
                         .icon("refresh-cw")
                         .on_click({
-                            let e = e.clone();
+                            let e = e;
                             move |_, _, app| e.update(app, |this, cx| this.refresh_devices(cx))
                         })
                         .into_any_element(),
@@ -341,7 +341,7 @@ impl TimbreApp {
         let refresh = Button::new("refresh", texts::t().btn_refresh)
             .icon("refresh-cw")
             .on_click({
-                let e = e.clone();
+                let e = e;
                 move |_, _, app| e.update(app, |this, cx| this.refresh_devices(cx))
             });
 

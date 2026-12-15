@@ -77,6 +77,6 @@ pub fn set_enabled(enabled: bool, exe: &Path, args: &str) -> Result<(), Autostar
         .spawn(move || create(&lnk, &exe, &args))
         .map_err(|e| AutostartError::Failed(e.to_string()))?
         .join()
-        .map_err(|_| AutostartError::Failed("luồng tạo shortcut bị panic".into()))?
+        .map_err(|_err| AutostartError::Failed("luồng tạo shortcut bị panic".into()))?
         .map_err(|e| AutostartError::Failed(e.to_string()))
 }

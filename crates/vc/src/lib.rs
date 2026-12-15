@@ -124,13 +124,13 @@ impl VcEngine {
             f0_model,
             voice_model,
             &opts,
-            semitones.clone(),
+            Arc::clone(&semitones),
         )?;
         let latency = pipe.layout.algorithmic_latency();
         let ring = APP_SR as usize * 4;
         let errors = Arc::new(AtomicU64::new(0));
         Ok(Self {
-            worker: Worker::spawn(PipelineProc(pipe, errors.clone()), ring),
+            worker: Worker::spawn(PipelineProc(pipe, Arc::clone(&errors)), ring),
             semitones,
             latency,
             errors,

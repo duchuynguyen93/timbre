@@ -32,7 +32,7 @@ impl Source for rtrb::Consumer<f32> {
     }
     #[inline]
     fn pop(&mut self) -> Option<f32> {
-        rtrb::Consumer::pop(self).ok()
+        Self::pop(self).ok()
     }
     fn discard(&mut self, n: usize) -> usize {
         let n = n.min(self.slots());

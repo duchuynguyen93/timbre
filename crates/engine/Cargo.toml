@@ -4,10 +4,15 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lints]
+workspace = true
+
 [dependencies]
 cpal = "0.18"
 rubato = "5"
 # Interleaved slice adapter, required to feed rubato 5 (same major as rubato's own dependency).
 audioadapter-buffers = "5"
 rtrb = "0.4"
+# Không poison, không cần unwrap; chỉ dùng ngoài callback thời gian thực.
+parking_lot = "0.12"
 thiserror = "2"

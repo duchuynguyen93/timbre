@@ -64,12 +64,12 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [
-        Tab::Voice,
-        Tab::Mic,
-        Tab::Soundboard,
-        Tab::Devices,
-        Tab::Settings,
+    pub const ALL: [Self; 5] = [
+        Self::Voice,
+        Self::Mic,
+        Self::Soundboard,
+        Self::Devices,
+        Self::Settings,
     ];
 
     pub fn from_env(s: &str) -> Option<Self> {
@@ -540,6 +540,10 @@ impl TimbreApp {
                 .is_some_and(|p| knob.get(&self.voice) != knob.get(&p.params))
     }
 
+    #[expect(
+        clippy::expect_used,
+        reason = "`sliders` is built with one entry per Knob at construction"
+    )]
     pub fn slider(&self, knob: Knob) -> &Entity<SliderState> {
         &self
             .sliders

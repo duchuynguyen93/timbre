@@ -1,4 +1,6 @@
 //! In độ trễ Stretch (input + output) cho các cấu hình block/interval.
+#![expect(clippy::print_stdout, reason = "example in bảng ra terminal")]
+
 use timbre_dsp::{DenoiseEngine, LatencyMode, VoiceChain};
 use timbre_stretch::Stretch;
 

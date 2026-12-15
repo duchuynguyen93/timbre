@@ -1,5 +1,7 @@
-#![allow(dead_code)]
 //! Tiện ích test: tín hiệu tổng hợp, YIN, phổ.
+
+#![allow(dead_code, reason = "mỗi file test dùng một phần tiện ích khác nhau")]
+#![expect(clippy::unwrap_used, reason = "tiện ích test: panic = test hỏng")]
 
 use realfft::RealFftPlanner;
 use std::f32::consts::TAU;

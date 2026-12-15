@@ -90,9 +90,12 @@ impl ParentElement for Dialog {
 impl RenderOnce for Dialog {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
         let b = self.buttons;
-        let (on_cancel, on_action) = (b.on_cancel.clone(), b.on_action.clone());
-        let (cancel_key, action_key, enabled) =
-            (on_cancel.clone(), on_action.clone(), b.action_enabled);
+        let (on_cancel, on_action) = (Rc::clone(&b.on_cancel), Rc::clone(&b.on_action));
+        let (cancel_key, action_key, enabled) = (
+            Rc::clone(&on_cancel),
+            Rc::clone(&on_action),
+            b.action_enabled,
+        );
         let (cancel_click, action_click) = (on_cancel, on_action);
         let panel = div()
             .id("dialog-panel")

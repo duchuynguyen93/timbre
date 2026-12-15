@@ -94,7 +94,7 @@ pub fn export_to(p: &UserPreset, path: &Path) -> std::io::Result<()> {
 /// Đọc một preset từ văn bản. Chưa xét trùng tên (xem [`unique_name`]).
 /// `params` được kẹp (`clamped`) rồi bỏ phần mic, giống preset nạp từ kho.
 pub fn parse_import(text: &str) -> Result<(String, ChainParams), ImportError> {
-    let f: FileIn = serde_json::from_str(text).map_err(|_| ImportError::NotPreset)?;
+    let f: FileIn = serde_json::from_str(text).map_err(|_err| ImportError::NotPreset)?;
     if f.format.as_deref() != Some(FORMAT) {
         return Err(ImportError::NotPreset);
     }
@@ -125,7 +125,7 @@ pub fn read_import_file(path: &Path) -> Result<(String, ChainParams), ImportErro
     if buf.len() as u64 > MAX_BYTES {
         return Err(ImportError::TooLarge);
     }
-    let text = String::from_utf8(buf).map_err(|_| ImportError::NotPreset)?;
+    let text = String::from_utf8(buf).map_err(|_err| ImportError::NotPreset)?;
     parse_import(&text)
 }
 

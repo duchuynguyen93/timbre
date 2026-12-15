@@ -63,7 +63,7 @@ pub(crate) fn default_config(
 pub(crate) fn pick(dir: Direction, name: Option<&str>) -> Result<cpal::Device, EngineError> {
     let host = cpal::default_host();
     match name {
-        None => default_device(&host, dir).ok_or(EngineError::NoDefaultDevice(dir.label())),
+        None => default_device(&host, dir).ok_or_else(|| EngineError::NoDefaultDevice(dir.label())),
         Some(wanted) => devices(&host, dir)
             .into_iter()
             .find(|d| device_name(d) == wanted)

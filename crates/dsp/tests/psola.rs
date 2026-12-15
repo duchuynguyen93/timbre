@@ -1,4 +1,10 @@
 //! Chế độ Thấp (TD-PSOLA): cao độ/formant đúng, không click ở đoạn vô thanh.
+#![expect(
+    clippy::print_stdout,
+    reason = "test in số đo để soi khi chạy với --nocapture"
+)]
+#![expect(clippy::unwrap_used, reason = "hàm phụ của test: panic = test hỏng")]
+
 mod util;
 use timbre_dsp::*;
 use util::*;

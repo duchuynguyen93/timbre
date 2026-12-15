@@ -1,5 +1,7 @@
 //! Đo hệ số thời gian thực của VoiceChain ở preset nặng nhất.
 //! `cargo run -p timbre-dsp --release --example bench_chain`
+#![expect(clippy::print_stdout, reason = "bench in số đo ra terminal")]
+
 use std::time::Instant;
 use timbre_dsp::{
     BandSource, ChainCommand, ChainParams, ClearMicParams, DenoiseEngine, LatencyMode, VoiceChain,

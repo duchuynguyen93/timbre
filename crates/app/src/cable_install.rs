@@ -56,10 +56,10 @@ impl CableJob {
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         let (d, t, l, c) = (
-            done.clone(),
-            total.clone(),
-            launching.clone(),
-            cancel.clone(),
+            Arc::clone(&done),
+            Arc::clone(&total),
+            Arc::clone(&launching),
+            Arc::clone(&cancel),
         );
         std::thread::Builder::new()
             .name("cable-install".into())

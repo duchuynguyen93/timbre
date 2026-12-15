@@ -158,7 +158,7 @@ impl<P: Processor> Engine<P> {
             dropped: s.dropped.load(Relaxed),
             est_latency_ms,
             running: s.running.load(Relaxed),
-            error: s.error.lock().ok().and_then(|e| e.clone()),
+            error: s.error.lock().clone(),
         }
     }
 

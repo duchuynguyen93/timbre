@@ -2,7 +2,7 @@
 //! only touch atomics; the error slot is a `Mutex` used exclusively from the (non-real-time)
 //! stream error callbacks and from `stats()`.
 
-use std::sync::Mutex;
+use parking_lot::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 /// `f32` stored in an `AtomicU32`.
@@ -59,9 +59,8 @@ impl Shared {
     /// Records a fatal stream error and marks the engine as not running.
     pub fn fail(&self, message: String) {
         self.running.store(false, Relaxed);
-        if let Ok(mut slot) = self.error.lock()
-            && slot.is_none()
-        {
+        let mut slot = self.error.lock();
+        if slot.is_none() {
             *slot = Some(message);
         }
     }

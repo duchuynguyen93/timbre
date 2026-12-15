@@ -1,4 +1,9 @@
 //! timbre-cli: nghe thử preset bằng cách render WAV, đo độ trễ, xem số liệu.
+#![expect(
+    clippy::print_stdout,
+    reason = "timbre-cli là công cụ dòng lệnh: in kết quả ra stdout là chức năng"
+)]
+#![expect(clippy::print_stderr, reason = "timbre-cli báo lỗi ra stderr")]
 
 mod live;
 mod render;
@@ -51,9 +56,9 @@ enum LatencyArg {
 impl From<LatencyArg> for LatencyMode {
     fn from(l: LatencyArg) -> Self {
         match l {
-            LatencyArg::Low => LatencyMode::Low,
-            LatencyArg::Balanced => LatencyMode::Balanced,
-            LatencyArg::Quality => LatencyMode::Quality,
+            LatencyArg::Low => Self::Low,
+            LatencyArg::Balanced => Self::Balanced,
+            LatencyArg::Quality => Self::Quality,
         }
     }
 }
@@ -67,8 +72,8 @@ enum EngineArg {
 impl From<EngineArg> for DenoiseEngine {
     fn from(e: EngineArg) -> Self {
         match e {
-            EngineArg::Light => DenoiseEngine::Light,
-            EngineArg::Strong => DenoiseEngine::Strong,
+            EngineArg::Light => Self::Light,
+            EngineArg::Strong => Self::Strong,
         }
     }
 }

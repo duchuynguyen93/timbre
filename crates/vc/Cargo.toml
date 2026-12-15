@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Spike đổi giọng AI (RVC) qua onnxruntime — chưa gắn vào app"
 
+[lints]
+workspace = true
+
 [dependencies]
 # Nạp onnxruntime (.dll/.dylib) lúc chạy thay vì link tĩnh: bản tĩnh dựng sẵn dùng CRT động (/MD),
 # xung đột với crt-static của Timbre trên Windows. Khi gắn vào app sẽ phát kèm onnxruntime.dll (DirectML).
@@ -12,6 +15,8 @@ description = "Spike đổi giọng AI (RVC) qua onnxruntime — chưa gắn và
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "ndarray", "api-31"] }
 realfft = "3"
 rtrb = "0.4"
+# Không poison, không cần unwrap; chỉ dùng ngoài callback thời gian thực.
+parking_lot = "0.12"
 thiserror = "2"
 
 [target.'cfg(unix)'.dependencies]

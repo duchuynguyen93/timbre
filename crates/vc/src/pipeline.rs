@@ -1,12 +1,13 @@
 //! Đường ống RVC v2 một khối: 48 kHz → 16 kHz → ContentVec → f0 → generator → 48 kHz → SOLA.
 //! Kích thước tensor cố định theo cấu hình (DirectML cần điều này).
 
+use parking_lot::Mutex;
 use std::borrow::Cow;
 use std::fmt::Display;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, atomic::AtomicBool};
 use std::time::Instant;
 
 use ort::environment::Environment;
@@ -29,9 +30,10 @@ const STEP48: usize = 960;
 const HUBERT_PAD16: usize = 400;
 
 /// ort chỉ cho một Environment mỗi tiến trình.
+#[expect(clippy::expect_used, reason = "ngay trên đây g vừa được gán Some")]
 fn shared_env() -> Result<Environment, VcError> {
     static ENV: Mutex<Option<Environment>> = Mutex::new(None);
-    let mut g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+    let mut g = ENV.lock();
     if g.is_none() {
         *g = Some(
             ort::init()

@@ -32,6 +32,10 @@ const IN_FRAMES: usize = 64;
 /// Khung thêm vào model sau khi bật để trạng thái ổn định trước khi trộn lên.
 pub const WARM_SAMPLES: usize = 3 * HOP;
 
+#[expect(
+    clippy::expect_used,
+    reason = "model DFN3 nhúng sẵn trong binary; dựng lỗi nghĩa là build hỏng, không phục hồi được lúc chạy"
+)]
 fn new_df() -> DfTract {
     // atten_lim 100 dB = không giới hạn; mức lọc do chain trộn dry/wet ở ngoài, vì
     // `set_atten_lim(<0.01)` làm model trả thẳng đầu vào (không trễ), phá căn thời gian.
@@ -56,6 +60,10 @@ impl Runner {
     }
 
     /// `frame[0]` là cờ bật; `frame[1..]` là HOP mẫu. Ghi HOP mẫu ra `out`.
+    #[expect(
+        clippy::expect_used,
+        reason = "hình dạng (1, HOP) khớp độ dài slice nhờ kiểu mảng cố định"
+    )]
     fn run(&mut self, frame: &[f32; HOP + 1], out: &mut [f32; HOP]) {
         let active = frame[0] > 0.5;
         if !active {
@@ -161,6 +169,10 @@ fn worker_main(mut rx_in: Consumer<f32>, mut tx_out: Producer<f32>, shared: Arc<
 }
 
 impl StrongDenoiser {
+    #[expect(
+        clippy::expect_used,
+        reason = "tạo luồng nền chỉ lỗi khi hệ điều hành hết tài nguyên; constructor không trả Result"
+    )]
     pub fn new(offline: bool) -> Self {
         let shared = Arc::new(Shared::default());
         let (tx_in, rx_in) = RingBuffer::<f32>::new((HOP + 1) * IN_FRAMES);

@@ -230,7 +230,7 @@ impl TimbreApp {
         let running = self.running();
         let body = match &self.rec_ui {
             RecUi::Idle => {
-                let rec = e.clone();
+                let rec = e;
                 let mut btn = Button::new("rec-start", t.rec_btn)
                     .kind(ButtonKind::Clear)
                     .icon("mic")
@@ -255,7 +255,7 @@ impl TimbreApp {
                     }))
             }
             RecUi::Recording(p) => {
-                let cancel = e.clone();
+                let cancel = e;
                 let left = ((1.0 - p) * REC_SECONDS as f32).ceil().max(0.0) as u32;
                 div()
                     .flex()
@@ -276,7 +276,7 @@ impl TimbreApp {
                     )
             }
             RecUi::Ready(..) => {
-                let (orig, changed, again) = (e.clone(), e.clone(), e.clone());
+                let (orig, changed, again) = (e.clone(), e.clone(), e);
                 let hear = |on: bool, id: &'static str, label: &'static str| {
                     Button::new(id, if on { t.rec_stop } else { label })
                         .kind(if on {

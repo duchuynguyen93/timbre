@@ -55,7 +55,22 @@ chạy được không cần giao diện (CLI dùng chung).
 - `crates/app/src/source_check.rs`: test quét nguồn của `crates/app/src`, bắt `rgb(`/`rgba(`/`hsla(`,
   `px(<số>`, `Mutex`/`RwLock`, và chuỗi có dấu (UI) ngoài `texts.rs`. Có bảng `EXCEPTIONS` (file, dấu hiệu,
   lý do) cho ngoại lệ chính đáng; hiện rỗng. Phần `#[cfg(test)]` cuối file không bị quét.
-- `cargo clippy -p timbre -p timbre-ui -p timbre-platform --all-targets -- -D warnings`.
+- `[workspace.lints]` ở `Cargo.toml` gốc (mọi crate có `[lints] workspace = true`), chạy bằng
+  `cargo clippy --workspace --all-targets -- -D warnings` (thêm `-p timbre-platform --target x86_64-pc-windows-msvc`
+  để soi code `cfg(windows)`):
+  - rust: `unsafe_op_in_unsafe_fn`, `unused_must_use` = deny.
+  - clippy deny: `todo`, `unimplemented`, `dbg_macro`, `undocumented_unsafe_blocks` + `multiple_unsafe_ops_per_block`
+    (mỗi `unsafe` một thao tác kèm `// SAFETY:`), `missing_safety_doc`, `mod_module_files` (`foo.rs` cạnh `foo/`),
+    `arc_with_non_send_sync`.
+  - clippy warn (thành lỗi nhờ `-D warnings`): `unwrap_used`, `expect_used`, `map_err_ignore`, `clone_on_ref_ptr`,
+    `redundant_clone`, `or_fun_call`, `use_self`, `allow_attributes_without_reason`, `print_stdout`, `print_stderr`.
+  - Không bật nhóm `pedantic`: với mã DSP nó đòi rải `#[expect]` cho cast/so sánh float ở mọi vòng lặp mẫu.
+  - Ngoại lệ phải là `#[expect(lint, reason = "...")]` (không dùng `#[allow]` trần). Còn lại: `expect_used` ở
+    chỗ bất biến (model nhúng sẵn, hình dạng mảng cố định, tạo luồng nền), `print_*` trong `timbre-cli` + example/bench,
+    `unwrap_used` trong helper của thư mục `tests/` (clippy chỉ miễn cho `#[test]`/`cfg(test)`).
+    Reason của crate `app` phải viết ASCII vì `source_check` cấm chuỗi có dấu ngoài `texts.rs`.
+- `clippy.toml`: miễn `unwrap`/`expect`/`print` trong test; `disallowed-types` cấm `std::sync::Mutex/RwLock/Condvar`
+  → dùng `parking_lot` (đang dùng ở `timbre-engine`, `timbre-vc`; chỉ ở chỗ ngoài callback thời gian thực).
 - `theme.rs`: test tính tương phản WCAG (chữ thường ≥ 4.5:1) cho các cặp chữ/nền chính ở cả hai palette.
 - Unit test logic không-UI: `settings`, `presets` (ghép preset+mic, tên file an toàn, kho preset),
   `knobs` (thang slider khớp giới hạn DSP), `meters`, `files` (ghi nguyên tử), `transfer` (xuất/nhập preset:
@@ -177,6 +192,6 @@ Windows chưa kiểm bằng `cargo check -p timbre-platform --target x86_64-pc-w
 
 ## Chưa có (so với playbook)
 
-- `[workspace.lints]`/`clippy.toml`, CI chụp cửa sổ: nhóm 4 làm riêng.
+- CI chụp cửa sổ: nhóm 4 làm riêng.
 - Menu khay đã đổi ngôn ngữ live (`Tray::set_labels`) nhưng chưa kiểm trên Windows thật.
 - Đổi thiết bị mặc định của hệ thống khi đang dùng "Mặc định": engine không tự dựng lại (chỉ xử lý thiết bị rớt).

@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 description = "Timbre voice chain: denoise, Clear Mic, pitch/formant, effects, presets (pure DSP, no I/O)"
 
+[lints]
+workspace = true
+
 [dependencies]
 timbre-stretch = { path = "../stretch" }
 realfft = "3"

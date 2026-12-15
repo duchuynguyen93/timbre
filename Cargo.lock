@@ -7681,6 +7681,7 @@ version = "0.1.0"
 dependencies = [
  "audioadapter-buffers",
  "cpal",
+ "parking_lot",
  "rtrb",
  "rubato 5.1.1",
  "thiserror 2.0.21",
@@ -7726,6 +7727,7 @@ dependencies = [
  "hound",
  "libc",
  "ort",
+ "parking_lot",
  "realfft",
  "rtrb",
  "thiserror 2.0.21",

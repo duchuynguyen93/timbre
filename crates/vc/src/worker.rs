@@ -41,12 +41,16 @@ pub struct Worker {
 
 impl Worker {
     /// `ring_samples`: dung lượng mỗi ring (vd 4 s · 48 kHz).
+    #[expect(
+        clippy::expect_used,
+        reason = "tạo luồng chỉ lỗi khi hệ điều hành hết tài nguyên; spawn không trả Result"
+    )]
     pub fn spawn<P: BlockProcessor>(mut proc: P, ring_samples: usize) -> Self {
         let (in_tx, mut in_rx) = RingBuffer::<f32>::new(ring_samples);
         let (mut out_tx, out_rx) = RingBuffer::<f32>::new(ring_samples);
         let stop = Arc::new(AtomicBool::new(false));
         let counters = Arc::new(Counters::default());
-        let (stop2, c2) = (stop.clone(), counters.clone());
+        let (stop2, c2) = (Arc::clone(&stop), Arc::clone(&counters));
         let join = thread::Builder::new()
             .name("timbre-vc".into())
             .spawn(move || {

@@ -22,7 +22,10 @@ const KNEE: f32 = 0.8;
 pub struct Returned {
     pub id: u32,
     /// Chỉ để giữ `Arc` sống tới khi UI thả nó.
-    #[allow(dead_code)]
+    #[expect(
+        dead_code,
+        reason = "held only to keep the Arc alive until the UI drops it"
+    )]
     pub clip: Arc<[f32]>,
 }
 

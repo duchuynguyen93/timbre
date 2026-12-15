@@ -120,7 +120,7 @@ fn switching_presets_has_no_clicks() {
         .map(|i| 0.05 * (std::f32::consts::TAU * 440.0 * i as f32 / SR).sin())
         .collect();
     let mut c = new_chain(ChainParams::default());
-    let mut out = sine.clone();
+    let mut out = sine;
     let mut worst = 0.0f32;
     let mut prev = 0.0f32;
     let mut idx = 0;

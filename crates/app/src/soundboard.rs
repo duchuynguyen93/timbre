@@ -76,7 +76,7 @@ pub fn to_engine_rate(mono: &[f32], rate: u32) -> Result<Vec<f32>, DecodeError> 
     if rate == ENGINE_RATE {
         return Ok(mono.to_vec());
     }
-    let mut r = MonoResampler::new(rate, ENGINE_RATE).map_err(|_| DecodeError::Unsupported)?;
+    let mut r = MonoResampler::new(rate, ENGINE_RATE).map_err(|_err| DecodeError::Unsupported)?;
     let expect = (mono.len() as u64 * u64::from(ENGINE_RATE)).div_ceil(u64::from(rate)) as usize;
     let delay = r.delay_frames();
     let mut out = Vec::with_capacity(expect + delay + 2048);
@@ -111,7 +111,7 @@ pub fn decode_file(path: &Path) -> Result<Vec<f32>, DecodeError> {
             FormatOptions::default(),
             MetadataOptions::default(),
         )
-        .map_err(|_| DecodeError::Unsupported)?;
+        .map_err(|_err| DecodeError::Unsupported)?;
     let track = format
         .default_track(TrackType::Audio)
         .ok_or(DecodeError::Unsupported)?;
@@ -123,7 +123,7 @@ pub fn decode_file(path: &Path) -> Result<Vec<f32>, DecodeError> {
         .ok_or(DecodeError::Unsupported)?;
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(params, &AudioDecoderOptions::default())
-        .map_err(|_| DecodeError::Unsupported)?;
+        .map_err(|_err| DecodeError::Unsupported)?;
 
     let mut mono: Vec<f32> = Vec::new();
     let mut scratch: Vec<f32> = Vec::new();

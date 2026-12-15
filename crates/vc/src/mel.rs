@@ -83,6 +83,10 @@ impl MelFrontEnd {
 
     /// Log-mel `[N_MELS][frames_padded]` (trải phẳng theo hàng mel), `frames_padded` = bội 32 ≥ số khung,
     /// phần đệm = 0 như `F.pad(mel, ..., "constant")`. Trả về (dữ liệu, số khung thật, số khung đã đệm).
+    #[expect(
+        clippy::expect_used,
+        reason = "frame/spec/scratch dựng sẵn đúng N_FFT nên FFT không thể báo sai độ dài"
+    )]
     pub fn log_mel(&mut self, audio: &[f32]) -> (Vec<f32>, usize, usize) {
         let frames = Self::frames_for(audio.len());
         let padded = frames.div_ceil(32) * 32;

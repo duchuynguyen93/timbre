@@ -213,7 +213,7 @@ pub fn play_clip(
                     let _ = ready_tx.send(Ok(()));
                     while !t_stop.load(Relaxed)
                         && !t_finished.load(Relaxed)
-                        && errors.error.lock().map_or(true, |e| e.is_none())
+                        && errors.error.lock().is_none()
                     {
                         std::thread::sleep(Duration::from_millis(10));
                     }

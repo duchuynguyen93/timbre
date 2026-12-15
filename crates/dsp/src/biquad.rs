@@ -13,7 +13,7 @@ pub struct Coef {
 }
 
 impl Coef {
-    pub const IDENTITY: Coef = Coef {
+    pub const IDENTITY: Self = Self {
         b0: 1.0,
         b1: 0.0,
         b2: 0.0,

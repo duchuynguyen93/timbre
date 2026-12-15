@@ -12,20 +12,24 @@ thread_local! {
     static COUNT: Cell<usize> = const { Cell::new(0) };
 }
 
+// SAFETY: delegate nguyên vẹn sang `System`, chỉ thêm đếm trong thread-local.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, l: Layout) -> *mut u8 {
         if ARMED.with(|a| a.get()) {
             COUNT.with(|c| c.set(c.get() + 1));
         }
+        // SAFETY: `l` do caller của `GlobalAlloc::alloc` cung cấp, hợp đồng y hệt `System.alloc`.
         unsafe { System.alloc(l) }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        // SAFETY: `p`/`l` do caller bảo đảm khớp một lần `alloc` trước đó, chuyển thẳng cho `System`.
         unsafe { System.dealloc(p, l) }
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
         if ARMED.with(|a| a.get()) {
             COUNT.with(|c| c.set(c.get() + 1));
         }
+        // SAFETY: `p`/`l`/`n` do caller bảo đảm theo hợp đồng `GlobalAlloc::realloc`, chuyển thẳng cho `System`.
         unsafe { System.realloc(p, l, n) }
     }
 }

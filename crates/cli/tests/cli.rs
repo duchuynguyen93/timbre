@@ -1,3 +1,5 @@
+#![expect(clippy::unwrap_used, reason = "hàm phụ của test: panic = test hỏng")]
+
 use std::path::PathBuf;
 use std::process::Command;
 
