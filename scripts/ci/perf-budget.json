@@ -1,0 +1,8 @@
+{
+  "_note": "Hệ số realtime = thời gian xử lý / thời lượng audio (thấp hơn là tốt). Ngưỡng nới cho runner CI chậm hơn máy dev. Chỉnh exe_size_mb sau lần chạy đầu của perf.yml.",
+  "realtime": {
+    "Light": 0.15,
+    "Strong": 0.40
+  },
+  "exe_size_mb": 60
+}

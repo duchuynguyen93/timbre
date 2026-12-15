@@ -1,0 +1,36 @@
+name: perf
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@v2
+      - name: bench_chain
+        shell: bash
+        run: |
+          cargo run -p timbre-dsp --release --example bench_chain | tee bench.txt
+      - name: Build app (kích thước exe)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: cargo build -p timbre --release
+      - name: Kiểm ngân sách
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            python scripts/ci/check-bench.py bench.txt target/release/timbre.exe
+          else
+            python3 scripts/ci/check-bench.py bench.txt
+          fi

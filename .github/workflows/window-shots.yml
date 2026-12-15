@@ -1,0 +1,31 @@
+name: window-shots
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "crates/app/**"
+      - "crates/ui/**"
+      - "scripts/ci/window-shots.ps1"
+      - ".github/workflows/window-shots.yml"
+
+jobs:
+  shots:
+    # Runner có desktop tương tác. GPUI dùng DirectX 11; không có GPU thì WARP (render phần mềm)
+    # vẫn chạy được, chỉ chậm hơn.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p timbre --release
+      - name: Chụp cửa sổ từng tab
+        shell: pwsh
+        run: ./scripts/ci/window-shots.ps1 -Exe target/release/timbre.exe -OutDir shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-shots-${{ github.sha }}
+          path: shots/
+          if-no-files-found: warn

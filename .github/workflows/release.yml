@@ -11,6 +11,9 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      # Rỗng khi chưa cấu hình SignPath -> các bước ký bị bỏ qua (xem scripts/ci/SIGNING.md).
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
     defaults:
       run:
         shell: pwsh
@@ -36,12 +39,71 @@ jobs:
           }
           "ver=$ver" >> $env:GITHUB_OUTPUT
       - run: cargo build -p timbre -p timbre-cli --release
+      - name: Stage exe to sign
+        if: env.SIGNPATH_API_TOKEN != ''
+        run: |
+          New-Item -ItemType Directory -Force sign-in | Out-Null
+          Copy-Item target\release\timbre.exe sign-in\
+      - uses: actions/upload-artifact@v4
+        id: unsigned-exe
+        if: env.SIGNPATH_API_TOKEN != ''
+        with:
+          name: unsigned-exe
+          path: sign-in/timbre.exe
+          retention-days: 1
+      - uses: signpath/github-action-submit-signing-request@v3.2
+        if: env.SIGNPATH_API_TOKEN != ''
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_EXE_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: sign-out-exe
+      - name: Replace exe with signed one
+        if: env.SIGNPATH_API_TOKEN != ''
+        run: |
+          if (-not (Test-Path sign-out-exe\timbre.exe)) { Write-Error "signed timbre.exe missing"; exit 1 }
+          Copy-Item sign-out-exe\timbre.exe target\release\timbre.exe -Force
+          Get-AuthenticodeSignature target\release\timbre.exe | Format-List Status, StatusMessage
       - name: Installer
         run: |
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
           & $iscc /DAppVersion=${{ steps.version.outputs.ver }} installer\timbre.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Stage installer to sign
+        if: env.SIGNPATH_API_TOKEN != ''
+        run: |
+          New-Item -ItemType Directory -Force sign-in-setup | Out-Null
+          Copy-Item dist\Timbre-${{ steps.version.outputs.ver }}-setup.exe sign-in-setup\
+      - uses: actions/upload-artifact@v4
+        id: unsigned-setup
+        if: env.SIGNPATH_API_TOKEN != ''
+        with:
+          name: unsigned-setup
+          path: sign-in-setup/*.exe
+          retention-days: 1
+      - uses: signpath/github-action-submit-signing-request@v3.2
+        if: env.SIGNPATH_API_TOKEN != ''
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_SETUP_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: sign-out-setup
+      - name: Replace installer with signed one
+        if: env.SIGNPATH_API_TOKEN != ''
+        run: |
+          $name = "Timbre-${{ steps.version.outputs.ver }}-setup.exe"
+          if (-not (Test-Path "sign-out-setup\$name")) { Write-Error "signed $name missing"; exit 1 }
+          Copy-Item "sign-out-setup\$name" "dist\$name" -Force
+          Get-AuthenticodeSignature "dist\$name" | Format-List Status, StatusMessage
       - name: Portable zip
         run: |
           New-Item -ItemType Directory -Force dist
