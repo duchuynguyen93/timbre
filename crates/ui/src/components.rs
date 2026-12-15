@@ -1,0 +1,25 @@
+//! Component dùng chung. Mỗi cái là `RenderOnce` nhận input tường minh, không đọc state app.
+
+mod banner;
+mod button;
+mod card;
+mod dialog;
+mod gain_bars;
+mod meter;
+mod param_slider;
+mod parts;
+mod radio_list;
+mod segmented;
+mod switch;
+
+pub use banner::{Banner, BannerKind, Chip, ChipKind};
+pub use button::{Button, ButtonKind};
+pub use card::Card;
+pub use dialog::{Dialog, DialogButtons};
+pub use gain_bars::GainBars;
+pub use meter::{Meter, db_from_peak};
+pub use param_slider::ParamSlider;
+pub use parts::{Handler, Progress, TextField, icon};
+pub use radio_list::{RadioList, RadioOption};
+pub use segmented::Segmented;
+pub use switch::{Switch, SwitchRow};

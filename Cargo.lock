@@ -6833,6 +6833,7 @@ dependencies = [
  "tempfile",
  "timbre-dsp",
  "timbre-engine",
+ "timbre-ui",
  "winresource",
 ]
 
@@ -6882,6 +6883,9 @@ dependencies = [
 [[package]]
 name = "timbre-ui"
 version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+]
 
 [[package]]
 name = "time"

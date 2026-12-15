@@ -52,6 +52,7 @@ Cần Rust (xem `rust-toolchain.toml`). Trên Windows exe link CRT tĩnh, không
 
 ```
 timbre-cli presets                                    # liệt kê preset
+say -v Linh --data-format=LEI16@48000 -o samples/linh.wav "Xin chào, đây là giọng thử của Timbre. Sáng sớm xe xích lô chở sách sử."   # macOS: tạo mẫu thử
 timbre-cli render-all samples/linh.wav samples/out    # render mọi preset ra thư mục
 timbre-cli render in.wav out.wav --preset female --clear
 timbre-cli latency

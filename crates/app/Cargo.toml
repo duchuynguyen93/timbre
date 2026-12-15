@@ -1,0 +1,28 @@
+[package]
+name = "timbre"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "timbre"
+path = "src/main.rs"
+
+[dependencies]
+timbre-dsp = { path = "../dsp" }
+timbre-engine = { path = "../engine" }
+timbre-ui = { path = "../ui" }
+# Ghim gpui-kit =0.9.0 (gpui-pre 0.3.11); 0.9.1 kéo gpui-pre 0.3.12 sang.
+gpui-kit = "=0.9.0"
+dirs = "6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+log = "0.4"
+env_logger = "0.11"
+
+[dev-dependencies]
+tempfile = "3"
+
+[build-dependencies]
+winresource = "0.1"

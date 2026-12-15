@@ -14,6 +14,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 UninstallDisplayIcon={app}\timbre.exe
+SetupIconFile=..\crates\app\assets\icon\timbre.ico
 OutputDir=..\dist
 OutputBaseFilename=Timbre-{#AppVersion}-setup
 Compression=lzma2
