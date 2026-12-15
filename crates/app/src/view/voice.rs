@@ -16,12 +16,15 @@ use crate::texts;
 /// Rộng cột preset.
 const PRESET_COL_W: f32 = 264.0;
 
-const GROUPS: [(PresetGroup, &str); 4] = [
-    (PresetGroup::Basic, texts::GROUP_BASIC),
-    (PresetGroup::Style, texts::GROUP_STYLE),
-    (PresetGroup::Effect, texts::GROUP_EFFECT),
-    (PresetGroup::User, texts::GROUP_USER),
-];
+fn groups() -> [(PresetGroup, &'static str); 4] {
+    let t = texts::t();
+    [
+        (PresetGroup::Basic, t.group_basic),
+        (PresetGroup::Style, t.group_style),
+        (PresetGroup::Effect, t.group_effect),
+        (PresetGroup::User, t.group_user),
+    ]
+}
 
 impl TimbreApp {
     /// Slider có nhãn + giá trị; chấm san hô nếu khác preset gốc.
@@ -37,13 +40,14 @@ impl TimbreApp {
 
     fn preset_column(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let e = cx.entity();
+        let import = e.clone();
         let mut sections = Vec::new();
-        for (group, title) in GROUPS {
-            let items: Vec<(&str, &str)> = self
+        for (group, title) in groups() {
+            let items: Vec<(&str, String)> = self
                 .presets
                 .iter()
                 .filter(|p| p.group == group)
-                .map(|p| (p.id.as_str(), p.name.as_str()))
+                .map(|p| (p.id.as_str(), texts::preset_name(p)))
                 .collect();
             let heading = div()
                 .text_role(Role::CardHeading)
@@ -55,7 +59,7 @@ impl TimbreApp {
                         div()
                             .px(theme::S12)
                             .text_role(Role::Caption)
-                            .child(texts::NO_USER_PRESETS),
+                            .child(texts::t().no_user_presets),
                     ),
                 );
                 continue;
@@ -69,7 +73,7 @@ impl TimbreApp {
                 .map(|(id, name)| {
                     let rank = self.favorite_rank(id);
                     let (e, id) = (e.clone(), (*id).to_owned());
-                    RadioOption::new(name.to_string()).star(StarToggle::new(
+                    RadioOption::new(name.clone()).star(StarToggle::new(
                         rank.is_some(),
                         rank,
                         move |_, app| e.update(app, |this, cx| this.toggle_favorite(&id, cx)),
@@ -89,6 +93,15 @@ impl TimbreApp {
                 }),
             ));
         }
+        sections.push(
+            div().px(theme::S12).child(
+                Button::new("import-preset", texts::t().btn_import)
+                    .icon("download")
+                    .on_click(move |_, window, app| {
+                        import.update(app, |this, cx| this.import_presets(window, cx));
+                    }),
+            ),
+        );
         div()
             .w(px(PRESET_COL_W))
             .flex_none()
@@ -114,7 +127,7 @@ impl TimbreApp {
         let e = cx.entity();
         let name = self
             .current_preset()
-            .map_or_else(String::new, |p| p.name.clone());
+            .map_or_else(String::new, texts::preset_name);
         let modified = self.is_modified();
         let user = self.is_user_preset();
         div()
@@ -137,13 +150,14 @@ impl TimbreApp {
                             .gap(theme::S12)
                             .child(div().text_role(Role::PageTitle).child(name))
                             .children(
-                                modified.then(|| Chip::new(ChipKind::Signal, texts::MODIFIED_CHIP)),
+                                modified
+                                    .then(|| Chip::new(ChipKind::Signal, texts::t().modified_chip)),
                             ),
                     )
                     .child(
                         div()
                             .text_role(Role::Caption)
-                            .child(texts::PRESET_HINT_TUNE),
+                            .child(texts::t().preset_hint_tune),
                     ),
             )
             .child(
@@ -154,7 +168,7 @@ impl TimbreApp {
                     .justify_end()
                     .gap(theme::S8)
                     .child(
-                        Button::new("restore", texts::BTN_RESTORE)
+                        Button::new("restore", texts::t().btn_restore)
                             .icon("rotate-ccw")
                             .disabled(!modified)
                             .on_click({
@@ -165,7 +179,7 @@ impl TimbreApp {
                             }),
                     )
                     .child(
-                        Button::new("save-preset", texts::BTN_SAVE_PRESET)
+                        Button::new("save-preset", texts::t().btn_save_preset)
                             .icon("save")
                             .on_click({
                                 let e = e.clone();
@@ -175,7 +189,17 @@ impl TimbreApp {
                             }),
                     )
                     .children(user.then(|| {
-                        Button::new("rename-preset", texts::BTN_RENAME)
+                        Button::new("export-preset", texts::t().btn_export)
+                            .icon("upload")
+                            .on_click({
+                                let e = e.clone();
+                                move |_, _, app| {
+                                    e.update(app, |this, cx| this.export_current(cx));
+                                }
+                            })
+                    }))
+                    .children(user.then(|| {
+                        Button::new("rename-preset", texts::t().btn_rename)
                             .icon("pencil")
                             .on_click({
                                 let e = e.clone();
@@ -185,7 +209,7 @@ impl TimbreApp {
                             })
                     }))
                     .children(user.then(|| {
-                        Button::new("delete-preset", texts::BTN_DELETE)
+                        Button::new("delete-preset", texts::t().btn_delete)
                             .kind(ButtonKind::Danger)
                             .icon("trash-2")
                             .on_click({
@@ -201,12 +225,12 @@ impl TimbreApp {
     pub(super) fn voice_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let e = cx.entity();
         let walkie = SwitchRow::new(
-            texts::WALKIE,
+            texts::t().walkie,
             Switch::new("walkie", self.voice.walkie).on_change(move |on, _, app| {
                 e.update(app, |this, cx| this.set_walkie(on, cx));
             }),
         )
-        .hint(texts::WALKIE_HINT);
+        .hint(texts::t().walkie_hint);
 
         let left = div()
             .flex_1()
@@ -215,12 +239,12 @@ impl TimbreApp {
             .flex_col()
             .gap(theme::S16)
             .child(
-                Card::new(texts::CARD_PITCH)
+                Card::new(texts::t().card_pitch)
                     .child(self.param(Knob::Pitch))
                     .child(self.param(Knob::Formant)),
             )
             .child(
-                Card::new(texts::CARD_CHARACTER)
+                Card::new(texts::t().card_character)
                     .child(self.param(Knob::Jitter))
                     .child(self.param(Knob::TremoloRate))
                     .child(self.param(Knob::TremoloDepth))
@@ -237,19 +261,19 @@ impl TimbreApp {
             .flex_col()
             .gap(theme::S16)
             .child(
-                Card::new(texts::CARD_TONE)
+                Card::new(texts::t().card_tone)
                     .child(self.param(Knob::EqLow))
                     .child(self.param(Knob::EqMid))
                     .child(self.param(Knob::EqMidHz))
                     .child(self.param(Knob::EqHigh)),
             )
             .child(
-                Card::new(texts::CARD_SPACE)
+                Card::new(texts::t().card_space)
                     .child(self.param(Knob::ReverbMix))
                     .child(self.param(Knob::ReverbSize)),
             )
             .child(
-                Card::new(texts::CARD_OUTPUT)
+                Card::new(texts::t().card_output)
                     .child(self.param(Knob::Compress))
                     .child(self.param(Knob::OutputGain)),
             );

@@ -1,148 +1,340 @@
-//! Mọi chuỗi giao diện (tiếng Việt) nằm ở đây. Thêm ngôn ngữ khác = thêm một bản của file này.
+//! Mọi chuỗi giao diện nằm ở đây, hai ngôn ngữ (tiếng Việt, English).
+//!
+//! Chuỗi tĩnh khai báo một lần trong `strings!` với CẢ HAI bản: thiếu bản dịch thì macro không khớp
+//! và build lỗi. Chuỗi có tham số là hàm `match` trên [`Lang`] (không có nhánh `_`), thêm ngôn ngữ
+//! mới thì compiler chỉ ra từng chỗ phải dịch. Ngôn ngữ hiện hành là một biến toàn cục: `render` chỉ
+//! gọi `texts::t().tên_chuỗi`, đổi ngôn ngữ là vẽ lại ngay.
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
+use timbre_dsp::{Preset, PresetGroup};
 use timbre_engine::EngineError;
+
+use crate::settings::LangPref;
 
 pub const APP_NAME: &str = "Timbre";
 pub const WINDOW_TITLE: &str = "Timbre";
+pub const NO_DATA: &str = "—";
+pub const CABLE_URL: &str = "https://vb-audio.com/Cable/";
+pub const BLACKHOLE_URL: &str = "https://existential.audio/blackhole/";
+pub const GAIN_BAND_LABELS: [&str; 7] = ["125", "250", "500", "1k", "2k", "4k", "8k"];
 
-// Đơn vị
-pub const UNIT_SEMITONE: &str = "bán cung";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lang {
+    Vi,
+    En,
+}
 
-// Thanh trên cùng
-pub const VOICE_ON: &str = "Đổi giọng: BẬT";
-pub const VOICE_OFF: &str = "Đổi giọng: TẮT";
-pub const AB_LABEL: &str = "Nghe giọng gốc (A/B)";
-pub const METER_IN: &str = "Vào";
-pub const METER_OUT: &str = "Ra";
-pub const LATENCY_OFF: &str = "Độ trễ: —";
+static LANG: AtomicU8 = AtomicU8::new(0);
+
+pub fn lang() -> Lang {
+    if LANG.load(Ordering::Relaxed) == 1 {
+        Lang::En
+    } else {
+        Lang::Vi
+    }
+}
+
+pub fn set_lang(l: Lang) {
+    LANG.store(u8::from(l == Lang::En), Ordering::Relaxed);
+}
+
+/// `vi*` → Tiếng Việt, mọi locale khác (hoặc không đọc được) → English.
+pub fn lang_from_locale(locale: Option<&str>) -> Lang {
+    match locale {
+        Some(l) if l.trim().to_ascii_lowercase().starts_with("vi") => Lang::Vi,
+        _ => Lang::En,
+    }
+}
+
+/// Ngôn ngữ thật từ lựa chọn của người dùng (và locale hệ thống nếu để tự động).
+pub fn resolve(pref: LangPref) -> Lang {
+    match pref {
+        LangPref::Vi => Lang::Vi,
+        LangPref::En => Lang::En,
+        LangPref::Auto => lang_from_locale(sys_locale::get_locale().as_deref()),
+    }
+}
+
+/// Chọn bản theo ngôn ngữ hiện hành. Cả hai đối số đều bắt buộc.
+fn pick<T>(vi: T, en: T) -> T {
+    match lang() {
+        Lang::Vi => vi,
+        Lang::En => en,
+    }
+}
+
+macro_rules! strings {
+    ($($name:ident: $vi:expr, $en:expr;)*) => {
+        /// Bộ chuỗi tĩnh của một ngôn ngữ.
+        pub struct Texts {
+            $(pub $name: &'static str,)*
+        }
+
+        const VI: Texts = Texts { $($name: $vi,)* };
+        const EN: Texts = Texts { $($name: $en,)* };
+
+        #[cfg(test)]
+        fn all_fields(t: &Texts) -> Vec<(&'static str, &'static str)> {
+            vec![$((stringify!($name), t.$name),)*]
+        }
+    };
+}
+
+/// Bộ chuỗi của ngôn ngữ hiện hành.
+pub fn t() -> &'static Texts {
+    match lang() {
+        Lang::Vi => &VI,
+        Lang::En => &EN,
+    }
+}
+
+impl Texts {
+    /// Bốn ý "vì sao mic Bluetooth nghe nghẹn".
+    pub fn why_bullets(&self) -> [&'static str; 4] {
+        [self.why_1, self.why_2, self.why_3, self.why_4]
+    }
+
+    /// Ba bước cài VB-Cable bằng tay.
+    pub fn cable_steps(&self) -> [&'static str; 3] {
+        [self.cable_step_1, self.cable_step_2, self.cable_step_3]
+    }
+}
+
+strings! {
+    voice_on: "Đổi giọng: BẬT", "Voice changer: ON";
+    voice_off: "Đổi giọng: TẮT", "Voice changer: OFF";
+    ab_label: "Nghe giọng gốc (A/B)", "Hear original (A/B)";
+    meter_in: "Vào", "In";
+    meter_out: "Ra", "Out";
+    latency_off: "Độ trễ: —", "Latency: —";
+    tab_voice: "Giọng", "Voice";
+    tab_mic: "Mic không dây", "Wireless mic";
+    tab_devices: "Thiết bị", "Devices";
+    group_basic: "Cơ bản", "Basic";
+    group_style: "Phong cách", "Styles";
+    group_effect: "Hiệu ứng", "Effects";
+    group_user: "Của tôi", "Mine";
+    no_user_presets: "Chưa có preset riêng. Chỉnh giọng rồi bấm “Lưu thành preset của tôi”.", "No presets of your own yet. Adjust the voice, then click “Save as my preset”.";
+    modified_chip: "Đã chỉnh", "Modified";
+    btn_restore: "Khôi phục preset", "Restore preset";
+    btn_save_preset: "Lưu thành preset của tôi", "Save as my preset";
+    btn_rename: "Đổi tên", "Rename";
+    btn_delete: "Xoá", "Delete";
+    card_pitch: "Cao độ & formant", "Pitch & formant";
+    card_character: "Chất giọng", "Character";
+    card_tone: "Âm sắc", "Tone";
+    card_space: "Không gian", "Space";
+    card_output: "Đầu ra", "Output";
+    walkie: "Bộ đàm", "Walkie-talkie";
+    walkie_hint: "Băng hẹp, méo nhẹ, có nhiễu", "Narrow band, light distortion, static";
+    preset_hint_tune: "Chọn một preset rồi chỉnh thêm; chấm màu là chỗ khác preset gốc.", "Pick a preset, then fine-tune it; a colored dot marks what differs from the preset.";
+    dlg_save_title: "Lưu thành preset của tôi", "Save as my preset";
+    dlg_save_body: "Đặt tên cho preset. Cài đặt mic (Clear Mic, lọc ồn, gain) không nằm trong preset.", "Name your preset. Mic settings (Clear Mic, noise reduction, gain) are not part of a preset.";
+    dlg_save_action: "Lưu preset", "Save preset";
+    dlg_rename_title: "Đổi tên preset", "Rename preset";
+    dlg_rename_action: "Đổi tên", "Rename";
+    dlg_name_placeholder: "Tên preset", "Preset name";
+    dlg_delete_title: "Xoá preset", "Delete preset";
+    dlg_delete_action: "Xoá preset", "Delete preset";
+    dlg_cancel: "Huỷ", "Cancel";
+    mic_card_status: "Mic đang dùng", "Mic in use";
+    mic_default_name: "Mic mặc định của hệ thống", "System default mic";
+    mic_not_found: "Chưa thấy mic nào", "No mic found";
+    label_native_rate: "Tần số gốc", "Native rate";
+    label_detected_cutoff: "Cắt dò được", "Detected cutoff";
+    label_used_cutoff: "Cắt đang dùng", "Cutoff in use";
+    detect_needs_engine: "cần bật đổi giọng và nói vài câu", "turn on the voice changer and speak a few sentences";
+    cutoff_off: "không dùng", "not used";
+    card_clear: "Clear Mic", "Clear Mic";
+    clear_switch: "Clear Mic", "Clear Mic";
+    clear_switch_hint: "Làm rõ giọng của mic băng hẹp", "Clarifies the voice from narrow-band mics";
+    source_label: "Nguồn băng thông", "Bandwidth source";
+    source_auto: "Tự động", "Automatic";
+    source_narrow: "Bluetooth 8 kHz", "Bluetooth 8 kHz";
+    source_wide: "Bluetooth 16 kHz", "Bluetooth 16 kHz";
+    source_full: "Băng rộng", "Full band";
+    card_denoise: "Lọc ồn & gain", "Noise reduction & gain";
+    denoise_switch: "Lọc ồn", "Noise reduction";
+    denoise_hint: "Giảm tiếng quạt, bàn phím, ồn nền", "Reduces fan, keyboard and background noise";
+    card_calibrate: "Hiệu chỉnh tự động", "Auto calibration";
+    calibrate_btn: "Hiệu chỉnh tự động (đọc 5 giây)", "Auto calibrate (listens for 5 s)";
+    calibrate_cancel: "Dừng hiệu chỉnh", "Stop calibrating";
+    calibrate_reset: "Bỏ hiệu chỉnh", "Reset calibration";
+    calibrate_hint: "Bấm rồi nói liên tục khoảng 5 giây, ví dụ đọc một đoạn văn. Timbre đo phổ giọng của bạn và chỉnh 7 băng EQ cho cân.", "Click, then keep talking for about 5 seconds, for example read a paragraph aloud. Timbre measures your voice spectrum and tunes 7 EQ bands to balance it.";
+    calibrate_needs_engine: "Bật “Đổi giọng” ở thanh trên để hiệu chỉnh.", "Turn on “Voice changer” in the top bar to calibrate.";
+    calibrate_waiting: "Đang bắt đầu…", "Starting…";
+    calibrate_failed: "Chưa nghe đủ tiếng nói, thử lại và nói liên tục.", "Not enough speech heard. Try again and keep talking.";
+    calibrate_done: "Đã hiệu chỉnh. Gain từng băng (dB):", "Calibrated. Gain per band (dB):";
+    calibrate_reset_done: "Chưa hiệu chỉnh (các băng ở 0 dB).", "Not calibrated (all bands at 0 dB).";
+    banner_suggest_clear: "Mic này đang ở chế độ Bluetooth Hands-Free nên nghe nghẹn. Bật Clear Mic để rõ hơn.", "This mic is in Bluetooth Hands-Free mode, so it sounds muffled. Turn on Clear Mic for a clearer voice.";
+    banner_suggest_action: "Bật Clear Mic", "Turn on Clear Mic";
+    why_title: "Vì sao mic Bluetooth nghe nghẹn?", "Why does a Bluetooth mic sound muffled?";
+    card_input: "Mic", "Mic";
+    card_output_dev: "Đầu ra mic ảo", "Virtual mic output";
+    card_monitor: "Nghe lại", "Monitoring";
+    card_latency: "Chế độ độ trễ", "Latency mode";
+    card_cable: "Mic ảo (VB-Cable)", "Virtual mic (VB-Cable)";
+    device_default: "Mặc định của hệ thống", "System default";
+    device_missing: "Không thấy thiết bị này", "Device not found";
+    device_auto_output: "Tự chọn (cáp ảo nếu có)", "Auto (virtual cable if present)";
+    btn_refresh: "Làm mới danh sách", "Refresh list";
+    monitor_switch: "Nghe lại giọng đã đổi", "Hear the changed voice";
+    monitor_hint: "Phát giọng đã đổi ra thiết bị bên dưới để tự nghe", "Plays the changed voice on the device below so you can hear yourself";
+    monitor_warn: "Dùng tai nghe để tránh hú: nếu phát ra loa, mic sẽ thu lại tiếng loa.", "Use headphones to avoid feedback: through speakers, the mic will pick the sound up again.";
+    latency_low: "Thấp (~50 ms)", "Low (~50 ms)";
+    latency_low_hint: "Phản hồi nhanh nhất; hạ giọng nam có thể lệch cao độ", "Fastest response; lowering a male voice may drift in pitch";
+    latency_balanced: "Cân bằng (~80 ms)", "Balanced (~80 ms)";
+    latency_balanced_hint: "Khuyên dùng", "Recommended";
+    latency_quality: "Chất lượng (~140 ms)", "Quality (~140 ms)";
+    latency_quality_hint: "Giọng mượt nhất, trễ rõ hơn", "Smoothest voice, more noticeable delay";
+    cable_found_prefix: "Đã thấy ", "Found ";
+    cable_found_howto: "Trong Discord/Zalo/game chọn micro: CABLE Output (VB-Audio Virtual Cable)", "In Discord/Zalo/games pick the microphone: CABLE Output (VB-Audio Virtual Cable)";
+    cable_missing: "Chưa thấy mic ảo. Timbre cần VB-Audio Virtual Cable (miễn phí) để đưa giọng vào Discord, Zalo, game:", "No virtual mic found. Timbre needs VB-Audio Virtual Cable (free) to send your voice into Discord, Zalo and games:";
+    cable_open_btn: "Mở trang tải VB-Cable", "Open the VB-Cable download page";
+    cable_mac_note: "Trên macOS, BlackHole đóng vai trò tương tự VB-Cable.", "On macOS, BlackHole plays the same role as VB-Cable.";
+    blackhole_btn: "Mở trang BlackHole", "Open the BlackHole page";
+    cable_missing_short: "Chưa thấy mic ảo. Timbre cần VB-Audio Virtual Cable (miễn phí) để đưa giọng vào Discord, Zalo, game.", "No virtual mic found. Timbre needs VB-Audio Virtual Cable (free) to send your voice into Discord, Zalo and games.";
+    cable_install_hint: "Timbre tải bộ cài chính thức của VB-Audio, kiểm tra rồi mở lên. Bạn tự bấm Install Driver trong cửa sổ của họ.", "Timbre downloads the official VB-Audio installer, verifies it and opens it. You click Install Driver yourself in their window.";
+    cable_install_btn: "Cài mic ảo (VB-Cable)", "Install virtual mic (VB-Cable)";
+    cable_retry_btn: "Thử lại", "Try again";
+    cable_cancel_btn: "Huỷ", "Cancel";
+    cable_launching: "Đang mở bộ cài của VB-Audio. Chọn Yes ở hộp xin quyền quản trị của Windows.", "Opening the VB-Audio installer. Choose Yes in the Windows admin prompt.";
+    cable_launched: "Trong cửa sổ VB-Audio bấm Install Driver. Xong khởi động lại máy rồi mở lại Timbre.", "In the VB-Audio window click Install Driver. When done, restart your PC and reopen Timbre.";
+    cable_fail_network: "Không tải được bộ cài (lỗi mạng). Kiểm tra kết nối rồi bấm Thử lại.", "Couldn't download the installer (network error). Check your connection and click Try again.";
+    cable_fail_hash: "File tải về không khớp bản đã kiểm tra nên Timbre không chạy nó. Bấm Thử lại, hoặc tải từ trang của VB-Audio.", "The downloaded file doesn't match the verified version, so Timbre won't run it. Click Try again, or download it from the VB-Audio site.";
+    cable_fail_uac: "Cần quyền quản trị để cài driver. Bấm Thử lại rồi chọn Yes ở hộp xin quyền.", "Administrator permission is needed to install the driver. Click Try again and choose Yes in the prompt.";
+    cable_fail_other: "Không chuẩn bị được bộ cài. Bấm Thử lại, hoặc tải từ trang của VB-Audio.", "Couldn't prepare the installer. Click Try again, or download it from the VB-Audio site.";
+    cable_credit: "VB-CABLE là phần mềm donationware của VB-Audio (vb-cable.com). Thấy hữu ích thì ủng hộ tác giả.", "VB-CABLE is donationware by VB-Audio (vb-cable.com). If it's useful to you, consider supporting the author.";
+    banner_no_cable: "Chưa có mic ảo nên Discord/Zalo chưa nhận được giọng đã đổi.", "No virtual mic yet, so Discord/Zalo can't receive the changed voice.";
+    banner_no_cable_action: "Cài ngay", "Install now";
+    settings_save_failed: "Không lưu được cài đặt. Kiểm tra quyền ghi thư mục cấu hình.", "Couldn't save settings. Check write permission on the config folder.";
+    engine_busy: "Không bật được đổi giọng. Thử lại sau vài giây.", "Couldn't turn on the voice changer. Try again in a few seconds.";
+    voice_starting: "Đang khởi động…", "Starting…";
+    chip_waiting: "Đang chờ thiết bị…", "Waiting for device…";
+    dlg_tray_title: "Timbre vẫn chạy ở khay hệ thống", "Timbre keeps running in the system tray";
+    dlg_tray_body: "Đóng cửa sổ chỉ ẩn Timbre xuống khay hệ thống để đổi giọng không bị ngắt. Bấm icon ở khay để mở lại; muốn thoát hẳn thì chọn “Thoát” trong menu khay, hoặc bật “Đóng cửa sổ là thoát hẳn” ở tab Cài đặt.", "Closing the window only hides Timbre in the system tray so the voice changer isn't interrupted. Click the tray icon to reopen it; to quit completely choose “Quit” in the tray menu, or turn on “Closing the window quits” in Settings.";
+    dlg_tray_stay: "Ở lại", "Stay";
+    dlg_tray_action: "Ẩn xuống khay", "Hide to tray";
+    fav_full: "Đã đủ 9 preset yêu thích. Bỏ bớt một preset rồi thêm lại.", "You already have 9 favorite presets. Remove one, then add this again.";
+    tab_settings: "Cài đặt", "Settings";
+    card_background: "Chạy nền", "Background";
+    autostart: "Khởi động cùng Windows", "Start with Windows";
+    autostart_hint: "Mở thẳng xuống khay khi đăng nhập, không hiện cửa sổ.", "Opens straight to the tray when you sign in, without showing the window.";
+    autostart_failed: "Không đổi được khởi động cùng Windows. Kiểm tra quyền ghi thư mục Startup của bạn.", "Couldn't change start with Windows. Check write permission on your Startup folder.";
+    auto_voice: "Tự bật đổi giọng khi khởi động", "Turn on the voice changer at startup";
+    auto_voice_hint: "Nhớ trạng thái BẬT của lần trước và bật lại khi mở Timbre.", "Remembers that it was ON last time and turns it on when Timbre opens.";
+    close_to_exit: "Đóng cửa sổ là thoát hẳn", "Closing the window quits";
+    close_to_exit_hint: "Tắt: nút X chỉ ẩn Timbre xuống khay hệ thống.", "Off: the X button only hides Timbre in the system tray.";
+    card_hotkeys: "Phím tắt", "Hotkeys";
+    hotkey_hint: "Phím tắt chạy cả khi đang chơi game. Game mở bằng quyền quản trị có thể chặn chúng. Esc để huỷ khi đang ghi.", "Hotkeys work while you're in a game. Games running as administrator may block them. Press Esc to cancel while recording.";
+    hotkey_toggle_voice: "Bật/tắt đổi giọng", "Toggle voice changer";
+    hotkey_toggle_bypass: "Nghe giọng gốc (A/B)", "Hear original (A/B)";
+    hotkey_favorites: "Preset yêu thích 1–9", "Favorite presets 1–9";
+    hotkey_unset: "Chưa gán", "Not set";
+    hotkey_capturing: "Bấm tổ hợp phím…", "Press a combination…";
+    hotkey_needs_mod: "Cần giữ Ctrl, Alt hoặc Win cùng một phím khác.", "Hold Ctrl, Alt or Win together with another key.";
+    hotkey_needs_digit: "Giữ phím bổ trợ rồi bấm một số từ 1 đến 9.", "Hold the modifier keys, then press a number from 1 to 9.";
+    hotkey_in_use: "Tổ hợp này đang bị chương trình khác dùng. Chọn tổ hợp khác.", "This combination is used by another program. Pick a different one.";
+    hotkey_unsupported: "Hệ điều hành này chưa hỗ trợ phím tắt toàn cục.", "This operating system doesn't support global hotkeys yet.";
+    why_1: "Khi bật mic, tai nghe Bluetooth chuyển sang chế độ Hands-Free (HFP): mic chỉ còn 8 hoặc 16 kHz, mất dải trên 4 kHz nên phụ âm s, x, ch, th bị mờ và giọng nghe như nghẹt mũi.", "When the mic is on, Bluetooth headphones switch to Hands-Free (HFP) mode: the mic drops to 8 or 16 kHz, losing everything above 4 kHz, so consonants like s, sh, ch and th blur and the voice sounds stuffy.";
+    why_2: "Tai nghe dùng dongle 2.4 GHz riêng (như Corsair HS80) không đi qua HFP nên không bị.", "Headphones with their own 2.4 GHz dongle (like the Corsair HS80) don't go through HFP, so they don't have this problem.";
+    why_3: "Phần mềm không khôi phục được thông tin đã mất. Clear Mic chỉ làm rõ hơn hẳn: bớt âm mũi và âm đục, tổng hợp lại dải cao, lọc ồn. Dùng nút A/B để tự nghe khác biệt.", "Software can't recover information that's already lost. Clear Mic only makes it clearly better: less nasal and muddy tone, re-synthesized highs, noise reduction. Use the A/B button to hear the difference yourself.";
+    why_4: "Mẹo: tai nghe LE Audio (LC3) trên Windows 11 có băng rộng hơn; hoặc dùng mic khác (laptop, webcam) để tai nghe giữ chất lượng nghe.", "Tip: LE Audio (LC3) headphones on Windows 11 have a wider band; or use another mic (laptop, webcam) so the headphones keep their listening quality.";
+    cable_step_1: "1. Tải VB-Cable từ trang chủ, giải nén và chạy VBCABLE_Setup_x64.exe bằng quyền quản trị.", "1. Download VB-Cable from its home page, extract it and run VBCABLE_Setup_x64.exe as administrator.";
+    cable_step_2: "2. Khởi động lại máy, rồi bấm “Làm mới danh sách” ở đây.", "2. Restart your PC, then click “Refresh list” here.";
+    cable_step_3: "3. Trong Discord/Zalo/game chọn micro là CABLE Output; đầu ra của Timbre là CABLE Input.", "3. In Discord/Zalo/games choose CABLE Output as the microphone; Timbre's output is CABLE Input.";
+    card_appearance: "Giao diện", "Appearance";
+    theme_label: "Màu giao diện", "Color mode";
+    follow_system: "Theo hệ thống", "Follow system";
+    theme_light: "Sáng", "Light";
+    theme_dark: "Tối", "Dark";
+    language_label: "Ngôn ngữ", "Language";
+    lang_vi: "Tiếng Việt", "Tiếng Việt";
+    lang_en: "English", "English";
+    btn_export: "Xuất…", "Export…";
+    btn_import: "Nhập preset…", "Import presets…";
+    card_updates: "Cập nhật", "Updates";
+    auto_update: "Tự kiểm tra bản mới", "Check for updates automatically";
+    auto_update_hint: "Mỗi ngày hỏi GitHub một lần xem có bản mới không. Timbre không tự tải hay cài gì.", "Asks GitHub about once a day whether a newer version exists. Timbre never downloads or installs anything by itself.";
+    btn_check_now: "Kiểm tra ngay", "Check now";
+    update_checking: "Đang kiểm tra…", "Checking…";
+    update_failed: "Không kiểm tra được bản mới. Kiểm tra kết nối mạng rồi thử lại.", "Couldn't check for updates. Check your network connection and try again.";
+    btn_view_update: "Xem bản mới", "View release";
+    btn_skip_update: "Bỏ qua bản này", "Skip this version";
+}
 
 pub fn latency_chip(ms: f32) -> String {
-    format!("Độ trễ ~{ms:.0} ms")
+    match lang() {
+        Lang::Vi => format!("Độ trễ ~{ms:.0} ms"),
+        Lang::En => format!("Latency ~{ms:.0} ms"),
+    }
 }
 
 pub fn xrun_chip(n: u64) -> String {
     format!("Xrun {n}")
 }
 
-// Tab
-pub const TAB_VOICE: &str = "Giọng";
-pub const TAB_MIC: &str = "Mic không dây";
-pub const TAB_DEVICES: &str = "Thiết bị";
-
-// Tab Giọng
-pub const GROUP_BASIC: &str = "Cơ bản";
-pub const GROUP_STYLE: &str = "Phong cách";
-pub const GROUP_EFFECT: &str = "Hiệu ứng";
-pub const GROUP_USER: &str = "Của tôi";
-pub const NO_USER_PRESETS: &str =
-    "Chưa có preset riêng. Chỉnh giọng rồi bấm “Lưu thành preset của tôi”.";
-pub const MODIFIED_CHIP: &str = "Đã chỉnh";
-pub const BTN_RESTORE: &str = "Khôi phục preset";
-pub const BTN_SAVE_PRESET: &str = "Lưu thành preset của tôi";
-pub const BTN_RENAME: &str = "Đổi tên";
-pub const BTN_DELETE: &str = "Xoá";
-pub const CARD_PITCH: &str = "Cao độ & formant";
-pub const CARD_CHARACTER: &str = "Chất giọng";
-pub const CARD_TONE: &str = "Âm sắc";
-pub const CARD_SPACE: &str = "Không gian";
-pub const CARD_OUTPUT: &str = "Đầu ra";
-pub const WALKIE: &str = "Bộ đàm";
-pub const WALKIE_HINT: &str = "Băng hẹp, méo nhẹ, có nhiễu";
-pub const PRESET_HINT_TUNE: &str =
-    "Chọn một preset rồi chỉnh thêm; chấm màu là chỗ khác preset gốc.";
-
 pub fn knob_label(k: crate::knobs::Knob) -> &'static str {
     use crate::knobs::Knob::*;
     match k {
-        Pitch => "Cao độ",
-        Formant => "Formant",
-        Jitter => "Run giọng",
-        TremoloRate => "Rung tần số",
-        TremoloDepth => "Độ sâu rung",
-        Breath => "Hơi thở",
-        RobotMix => "Robot",
-        RobotFreq => "Tần số robot",
-        Drive => "Méo",
-        EqLow => "Trầm",
-        EqMid => "Trung",
-        EqMidHz => "Tần số trung",
-        EqHigh => "Bổng",
-        ReverbMix => "Vang",
-        ReverbSize => "Kích thước phòng",
-        Compress => "Nén",
-        OutputGain => "Âm lượng ra",
-        InputGain => "Gain mic",
-        DenoiseMix => "Mức lọc ồn",
-        ClearAmount => "Mức phục hồi",
-        NasalCut => "Cắt âm mũi",
-        MudCut => "Cắt âm đục",
-        Presence => "Độ rõ (presence)",
-        Air => "Độ thoáng (air)",
+        Pitch => pick("Cao độ", "Pitch"),
+        Formant => pick("Formant", "Formant"),
+        Jitter => pick("Run giọng", "Voice tremor"),
+        TremoloRate => pick("Rung tần số", "Tremolo rate"),
+        TremoloDepth => pick("Độ sâu rung", "Tremolo depth"),
+        Breath => pick("Hơi thở", "Breathiness"),
+        RobotMix => pick("Robot", "Robot"),
+        RobotFreq => pick("Tần số robot", "Robot frequency"),
+        Drive => pick("Méo", "Distortion"),
+        EqLow => pick("Trầm", "Bass"),
+        EqMid => pick("Trung", "Mid"),
+        EqMidHz => pick("Tần số trung", "Mid frequency"),
+        EqHigh => pick("Bổng", "Treble"),
+        ReverbMix => pick("Vang", "Reverb"),
+        ReverbSize => pick("Kích thước phòng", "Room size"),
+        Compress => pick("Nén", "Compression"),
+        OutputGain => pick("Âm lượng ra", "Output volume"),
+        InputGain => pick("Gain mic", "Mic gain"),
+        DenoiseMix => pick("Mức lọc ồn", "Noise reduction level"),
+        ClearAmount => pick("Mức phục hồi", "Restore level"),
+        NasalCut => pick("Cắt âm mũi", "Nasal cut"),
+        MudCut => pick("Cắt âm đục", "Mud cut"),
+        Presence => pick("Độ rõ (presence)", "Presence"),
+        Air => pick("Độ thoáng (air)", "Air"),
     }
 }
 
-// Dialog preset
-pub const DLG_SAVE_TITLE: &str = "Lưu thành preset của tôi";
-pub const DLG_SAVE_BODY: &str =
-    "Đặt tên cho preset. Cài đặt mic (Clear Mic, lọc ồn, gain) không nằm trong preset.";
-pub const DLG_SAVE_ACTION: &str = "Lưu preset";
-pub const DLG_RENAME_TITLE: &str = "Đổi tên preset";
-pub const DLG_RENAME_ACTION: &str = "Đổi tên";
-pub const DLG_NAME_PLACEHOLDER: &str = "Tên preset";
-pub const DLG_DELETE_TITLE: &str = "Xoá preset";
-pub const DLG_DELETE_ACTION: &str = "Xoá preset";
-pub const DLG_CANCEL: &str = "Huỷ";
+/// Đơn vị của núm cao độ.
+pub fn unit_semitone() -> &'static str {
+    pick("bán cung", "semitones")
+}
 
 pub fn dlg_delete_body(name: &str) -> String {
-    format!("Xoá “{name}”? Việc này không hoàn tác được.")
+    match lang() {
+        Lang::Vi => format!("Xoá “{name}”? Việc này không hoàn tác được."),
+        Lang::En => format!("Delete “{name}”? This can't be undone."),
+    }
 }
 
 pub fn untitled_preset_error() -> &'static str {
-    "Hãy đặt tên cho preset."
+    pick("Hãy đặt tên cho preset.", "Give the preset a name.")
 }
 
 pub fn preset_io_error(e: &std::io::Error) -> String {
-    format!("Không ghi được preset: {e}. Kiểm tra quyền ghi thư mục cấu hình.")
+    match lang() {
+        Lang::Vi => format!("Không ghi được preset: {e}. Kiểm tra quyền ghi thư mục cấu hình."),
+        Lang::En => {
+            format!("Couldn't write the preset: {e}. Check write permission on the config folder.")
+        }
+    }
 }
 
-// Tab Mic
-pub const MIC_CARD_STATUS: &str = "Mic đang dùng";
-pub const MIC_DEFAULT_NAME: &str = "Mic mặc định của hệ thống";
-pub const MIC_NOT_FOUND: &str = "Chưa thấy mic nào";
-pub const LABEL_NATIVE_RATE: &str = "Tần số gốc";
-pub const LABEL_DETECTED_CUTOFF: &str = "Cắt dò được";
-pub const LABEL_USED_CUTOFF: &str = "Cắt đang dùng";
-pub const NO_DATA: &str = "—";
-pub const DETECT_NEEDS_ENGINE: &str = "cần bật đổi giọng và nói vài câu";
-pub const CUTOFF_OFF: &str = "không dùng";
-pub const CARD_CLEAR: &str = "Clear Mic";
-pub const CLEAR_SWITCH: &str = "Clear Mic";
-pub const CLEAR_SWITCH_HINT: &str = "Làm rõ giọng của mic băng hẹp";
-pub const SOURCE_LABEL: &str = "Nguồn băng thông";
-pub const SOURCE_AUTO: &str = "Tự động";
-pub const SOURCE_NARROW: &str = "Bluetooth 8 kHz";
-pub const SOURCE_WIDE: &str = "Bluetooth 16 kHz";
-pub const SOURCE_FULL: &str = "Băng rộng";
-pub const CARD_DENOISE: &str = "Lọc ồn & gain";
-pub const DENOISE_SWITCH: &str = "Lọc ồn";
-pub const DENOISE_HINT: &str = "Giảm tiếng quạt, bàn phím, ồn nền";
-pub const CARD_CALIBRATE: &str = "Hiệu chỉnh tự động";
-pub const CALIBRATE_BTN: &str = "Hiệu chỉnh tự động (đọc 5 giây)";
-pub const CALIBRATE_CANCEL: &str = "Dừng hiệu chỉnh";
-pub const CALIBRATE_RESET: &str = "Bỏ hiệu chỉnh";
-pub const CALIBRATE_HINT: &str = "Bấm rồi nói liên tục khoảng 5 giây, ví dụ đọc một đoạn văn. Timbre đo phổ giọng của bạn và chỉnh 7 băng EQ cho cân.";
-pub const CALIBRATE_NEEDS_ENGINE: &str = "Bật “Đổi giọng” ở thanh trên để hiệu chỉnh.";
-pub const CALIBRATE_WAITING: &str = "Đang bắt đầu…";
-pub const CALIBRATE_FAILED: &str = "Chưa nghe đủ tiếng nói, thử lại và nói liên tục.";
-pub const CALIBRATE_DONE: &str = "Đã hiệu chỉnh. Gain từng băng (dB):";
-pub const CALIBRATE_RESET_DONE: &str = "Chưa hiệu chỉnh (các băng ở 0 dB).";
-pub const GAIN_BAND_LABELS: [&str; 7] = ["125", "250", "500", "1k", "2k", "4k", "8k"];
-pub const BANNER_SUGGEST_CLEAR: &str =
-    "Mic này đang ở chế độ Bluetooth Hands-Free nên nghe nghẹn. Bật Clear Mic để rõ hơn.";
-pub const BANNER_SUGGEST_ACTION: &str = "Bật Clear Mic";
-
 pub fn bluetooth_card_line(khz: f32) -> String {
-    format!("Bluetooth Hands-Free — băng thông ~{khz:.0} kHz")
+    match lang() {
+        Lang::Vi => format!("Bluetooth Hands-Free — băng thông ~{khz:.0} kHz"),
+        Lang::En => format!("Bluetooth Hands-Free — bandwidth ~{khz:.0} kHz"),
+    }
 }
 
 pub fn rate_text(hz: u32) -> String {
@@ -161,64 +353,21 @@ pub fn cutoff_text(hz: f32) -> String {
     }
 }
 
-pub const WHY_TITLE: &str = "Vì sao mic Bluetooth nghe nghẹn?";
-pub const WHY_BULLETS: [&str; 4] = [
-    "Khi bật mic, tai nghe Bluetooth chuyển sang chế độ Hands-Free (HFP): mic chỉ còn 8 hoặc 16 kHz, mất dải trên 4 kHz nên phụ âm s, x, ch, th bị mờ và giọng nghe như nghẹt mũi.",
-    "Tai nghe dùng dongle 2.4 GHz riêng (như Corsair HS80) không đi qua HFP nên không bị.",
-    "Phần mềm không khôi phục được thông tin đã mất. Clear Mic chỉ làm rõ hơn hẳn: bớt âm mũi và âm đục, tổng hợp lại dải cao, lọc ồn. Dùng nút A/B để tự nghe khác biệt.",
-    "Mẹo: tai nghe LE Audio (LC3) trên Windows 11 có băng rộng hơn; hoặc dùng mic khác (laptop, webcam) để tai nghe giữ chất lượng nghe.",
-];
-
-// Tab Thiết bị
-pub const CARD_INPUT: &str = "Mic";
-pub const CARD_OUTPUT_DEV: &str = "Đầu ra mic ảo";
-pub const CARD_MONITOR: &str = "Nghe lại";
-pub const CARD_LATENCY: &str = "Chế độ độ trễ";
-pub const CARD_CABLE: &str = "Mic ảo (VB-Cable)";
-pub const DEVICE_DEFAULT: &str = "Mặc định của hệ thống";
-pub const DEVICE_MISSING: &str = "Không thấy thiết bị này";
-pub const DEVICE_AUTO_OUTPUT: &str = "Tự chọn (cáp ảo nếu có)";
 pub fn default_device_hint(rate: &str) -> String {
-    format!("mặc định · {rate}")
+    match lang() {
+        Lang::Vi => format!("mặc định · {rate}"),
+        Lang::En => format!("default · {rate}"),
+    }
 }
-pub const BTN_REFRESH: &str = "Làm mới danh sách";
-pub const MONITOR_SWITCH: &str = "Nghe lại giọng đã đổi";
-pub const MONITOR_HINT: &str = "Phát giọng đã đổi ra thiết bị bên dưới để tự nghe";
-pub const MONITOR_WARN: &str =
-    "Dùng tai nghe để tránh hú: nếu phát ra loa, mic sẽ thu lại tiếng loa.";
-pub const LATENCY_LOW: &str = "Thấp (~50 ms)";
-pub const LATENCY_LOW_HINT: &str = "Phản hồi nhanh nhất; hạ giọng nam có thể lệch cao độ";
-pub const LATENCY_BALANCED: &str = "Cân bằng (~80 ms)";
-pub const LATENCY_BALANCED_HINT: &str = "Khuyên dùng";
-pub const LATENCY_QUALITY: &str = "Chất lượng (~140 ms)";
-pub const LATENCY_QUALITY_HINT: &str = "Giọng mượt nhất, trễ rõ hơn";
-pub const CABLE_FOUND_PREFIX: &str = "Đã thấy ";
-pub const CABLE_FOUND_HOWTO: &str =
-    "Trong Discord/Zalo/game chọn micro: CABLE Output (VB-Audio Virtual Cable)";
-pub const CABLE_MISSING: &str = "Chưa thấy mic ảo. Timbre cần VB-Audio Virtual Cable (miễn phí) để đưa giọng vào Discord, Zalo, game:";
-pub const CABLE_STEPS: [&str; 3] = [
-    "1. Tải VB-Cable từ trang chủ, giải nén và chạy VBCABLE_Setup_x64.exe bằng quyền quản trị.",
-    "2. Khởi động lại máy, rồi bấm “Làm mới danh sách” ở đây.",
-    "3. Trong Discord/Zalo/game chọn micro là CABLE Output; đầu ra của Timbre là CABLE Input.",
-];
-pub const CABLE_OPEN_BTN: &str = "Mở trang tải VB-Cable";
-pub const CABLE_URL: &str = "https://vb-audio.com/Cable/";
-pub const CABLE_MAC_NOTE: &str = "Trên macOS, BlackHole đóng vai trò tương tự VB-Cable.";
-pub const BLACKHOLE_BTN: &str = "Mở trang BlackHole";
-pub const BLACKHOLE_URL: &str = "https://existential.audio/blackhole/";
 
-// Cài mic ảo một nút (Windows)
-pub const CABLE_MISSING_SHORT: &str = "Chưa thấy mic ảo. Timbre cần VB-Audio Virtual Cable (miễn phí) để đưa giọng vào Discord, Zalo, game.";
-pub const CABLE_INSTALL_HINT: &str = "Timbre tải bộ cài chính thức của VB-Audio, kiểm tra rồi mở lên. Bạn tự bấm Install Driver trong cửa sổ của họ.";
-pub const CABLE_INSTALL_BTN: &str = "Cài mic ảo (VB-Cable)";
-pub const CABLE_RETRY_BTN: &str = "Thử lại";
-pub const CABLE_CANCEL_BTN: &str = "Huỷ";
 pub fn cable_downloading(done: u64, total: u64) -> String {
-    format!(
-        "Đang tải bộ cài chính thức của VB-Audio… {}%",
-        cable_percent(done, total)
-    )
+    let pct = cable_percent(done, total);
+    match lang() {
+        Lang::Vi => format!("Đang tải bộ cài chính thức của VB-Audio… {pct}%"),
+        Lang::En => format!("Downloading the official VB-Audio installer… {pct}%"),
+    }
 }
+
 /// Phần trăm đã tải, kẹp 0..=100.
 pub fn cable_percent(done: u64, total: u64) -> u32 {
     if total == 0 {
@@ -226,105 +375,204 @@ pub fn cable_percent(done: u64, total: u64) -> u32 {
     }
     (done.min(total) * 100 / total) as u32
 }
-pub const CABLE_LAUNCHING: &str =
-    "Đang mở bộ cài của VB-Audio. Chọn Yes ở hộp xin quyền quản trị của Windows.";
-pub const CABLE_LAUNCHED: &str =
-    "Trong cửa sổ VB-Audio bấm Install Driver. Xong khởi động lại máy rồi mở lại Timbre.";
-pub const CABLE_FAIL_NETWORK: &str =
-    "Không tải được bộ cài (lỗi mạng). Kiểm tra kết nối rồi bấm Thử lại.";
-pub const CABLE_FAIL_HASH: &str = "File tải về không khớp bản đã kiểm tra nên Timbre không chạy nó. Bấm Thử lại, hoặc tải từ trang của VB-Audio.";
-pub const CABLE_FAIL_UAC: &str =
-    "Cần quyền quản trị để cài driver. Bấm Thử lại rồi chọn Yes ở hộp xin quyền.";
-pub const CABLE_FAIL_OTHER: &str =
-    "Không chuẩn bị được bộ cài. Bấm Thử lại, hoặc tải từ trang của VB-Audio.";
-pub const CABLE_CREDIT: &str = "VB-CABLE là phần mềm donationware của VB-Audio (vb-cable.com). Thấy hữu ích thì ủng hộ tác giả.";
-pub const BANNER_NO_CABLE: &str = "Chưa có mic ảo nên Discord/Zalo chưa nhận được giọng đã đổi.";
-pub const BANNER_NO_CABLE_ACTION: &str = "Cài ngay";
-
-// Thông báo
-pub const SETTINGS_SAVE_FAILED: &str =
-    "Không lưu được cài đặt. Kiểm tra quyền ghi thư mục cấu hình.";
-pub const ENGINE_BUSY: &str = "Không bật được đổi giọng. Thử lại sau vài giây.";
 
 fn dev_kind(kind: &str) -> &'static str {
-    if kind == "input" { "mic" } else { "đầu ra" }
+    match (kind == "input", lang()) {
+        (true, _) => "mic",
+        (false, Lang::Vi) => "đầu ra",
+        (false, Lang::En) => "output",
+    }
 }
 
 /// Lỗi khởi động engine, đổi sang lời dễ hiểu (chi tiết kỹ thuật chỉ vào log).
 pub fn engine_error(e: &EngineError) -> String {
+    let lang = lang();
     match e {
-        EngineError::NoDefaultDevice(kind) => format!(
-            "Hệ thống chưa có {} mặc định. Cắm thiết bị rồi bấm “Làm mới danh sách” ở tab Thiết bị.",
-            dev_kind(kind)
-        ),
-        EngineError::DeviceNotFound { kind, name } => format!(
-            "Không thấy {} “{name}”, có thể đã bị rút ra. Chọn lại ở tab Thiết bị.",
-            dev_kind(kind)
-        ),
+        EngineError::NoDefaultDevice(kind) => match lang {
+            Lang::Vi => format!(
+                "Hệ thống chưa có {} mặc định. Cắm thiết bị rồi bấm “Làm mới danh sách” ở tab Thiết bị.",
+                dev_kind(kind)
+            ),
+            Lang::En => format!(
+                "The system has no default {}. Plug a device in, then click “Refresh list” on the Devices tab.",
+                dev_kind(kind)
+            ),
+        },
+        EngineError::DeviceNotFound { kind, name } => match lang {
+            Lang::Vi => format!(
+                "Không thấy {} “{name}”, có thể đã bị rút ra. Chọn lại ở tab Thiết bị.",
+                dev_kind(kind)
+            ),
+            Lang::En => format!(
+                "Couldn't find {} “{name}”; it may have been unplugged. Pick another on the Devices tab.",
+                dev_kind(kind)
+            ),
+        },
         EngineError::DeviceConfig { kind, name, .. }
         | EngineError::UnsupportedFormat { kind, name, .. }
         | EngineError::BuildStream { kind, name, .. }
-        | EngineError::PlayStream { kind, name, .. } => format!(
-            "Không mở được {} “{name}”. Có thể ứng dụng khác đang dùng độc quyền, hoặc Windows chưa cho phép ứng dụng truy cập micro (Cài đặt > Quyền riêng tư > Micro).",
-            dev_kind(kind)
-        ),
-        EngineError::Resampler(_) | EngineError::HostThread(_) => ENGINE_BUSY.to_owned(),
+        | EngineError::PlayStream { kind, name, .. } => match lang {
+            Lang::Vi => format!(
+                "Không mở được {} “{name}”. Có thể ứng dụng khác đang dùng độc quyền, hoặc Windows chưa cho phép ứng dụng truy cập micro (Cài đặt > Quyền riêng tư > Micro).",
+                dev_kind(kind)
+            ),
+            Lang::En => format!(
+                "Couldn't open {} “{name}”. Another app may be using it exclusively, or Windows hasn't allowed apps to access the microphone (Settings > Privacy > Microphone).",
+                dev_kind(kind)
+            ),
+        },
+        EngineError::Resampler(_) | EngineError::HostThread(_) => t().engine_busy.to_owned(),
     }
 }
-
-// Trạng thái kết nối + khay
-pub const VOICE_STARTING: &str = "Đang khởi động…";
-pub const CHIP_WAITING: &str = "Đang chờ thiết bị…";
 
 pub fn tray_labels() -> timbre_platform::tray::TrayLabels {
+    let (voice_toggle, favorites, no_favorites, open, quit) = match lang() {
+        Lang::Vi => (
+            "Đổi giọng: Bật/Tắt",
+            "Preset yêu thích",
+            "Chưa có preset yêu thích",
+            "Mở Timbre",
+            "Thoát",
+        ),
+        Lang::En => (
+            "Voice changer: On/Off",
+            "Favorite presets",
+            "No favorite presets yet",
+            "Open Timbre",
+            "Quit",
+        ),
+    };
     timbre_platform::tray::TrayLabels {
-        tooltip: "Timbre".to_owned(),
-        voice_toggle: "Đổi giọng: Bật/Tắt".to_owned(),
-        favorites: "Preset yêu thích".to_owned(),
-        no_favorites: "Chưa có preset yêu thích".to_owned(),
-        open: "Mở Timbre".to_owned(),
-        quit: "Thoát".to_owned(),
+        tooltip: APP_NAME.to_owned(),
+        voice_toggle: voice_toggle.to_owned(),
+        favorites: favorites.to_owned(),
+        no_favorites: no_favorites.to_owned(),
+        open: open.to_owned(),
+        quit: quit.to_owned(),
     }
 }
-
-// Đóng cửa sổ lần đầu
-pub const DLG_TRAY_TITLE: &str = "Timbre vẫn chạy ở khay hệ thống";
-pub const DLG_TRAY_BODY: &str = "Đóng cửa sổ chỉ ẩn Timbre xuống khay hệ thống để đổi giọng không bị ngắt. Bấm icon ở khay để mở lại; muốn thoát hẳn thì chọn “Thoát” trong menu khay, hoặc bật “Đóng cửa sổ là thoát hẳn” ở tab Cài đặt.";
-pub const DLG_TRAY_STAY: &str = "Ở lại";
-pub const DLG_TRAY_ACTION: &str = "Ẩn xuống khay";
-
-// Preset yêu thích
-pub const FAV_FULL: &str = "Đã đủ 9 preset yêu thích. Bỏ bớt một preset rồi thêm lại.";
-
-// Tab Cài đặt
-pub const TAB_SETTINGS: &str = "Cài đặt";
-pub const CARD_BACKGROUND: &str = "Chạy nền";
-pub const AUTOSTART: &str = "Khởi động cùng Windows";
-pub const AUTOSTART_HINT: &str = "Mở thẳng xuống khay khi đăng nhập, không hiện cửa sổ.";
-pub const AUTOSTART_FAILED: &str =
-    "Không đổi được khởi động cùng Windows. Kiểm tra quyền ghi thư mục Startup của bạn.";
-pub const AUTO_VOICE: &str = "Tự bật đổi giọng khi khởi động";
-pub const AUTO_VOICE_HINT: &str = "Nhớ trạng thái BẬT của lần trước và bật lại khi mở Timbre.";
-pub const CLOSE_TO_EXIT: &str = "Đóng cửa sổ là thoát hẳn";
-pub const CLOSE_TO_EXIT_HINT: &str = "Tắt: nút X chỉ ẩn Timbre xuống khay hệ thống.";
-pub const CARD_HOTKEYS: &str = "Phím tắt";
-pub const HOTKEY_HINT: &str = "Phím tắt chạy cả khi đang chơi game. Game mở bằng quyền quản trị có thể chặn chúng. Esc để huỷ khi đang ghi.";
-pub const HOTKEY_TOGGLE_VOICE: &str = "Bật/tắt đổi giọng";
-pub const HOTKEY_TOGGLE_BYPASS: &str = "Nghe giọng gốc (A/B)";
-pub const HOTKEY_FAVORITES: &str = "Preset yêu thích 1–9";
-pub const HOTKEY_UNSET: &str = "Chưa gán";
-pub const HOTKEY_CAPTURING: &str = "Bấm tổ hợp phím…";
-pub const HOTKEY_NEEDS_MOD: &str = "Cần giữ Ctrl, Alt hoặc Win cùng một phím khác.";
-pub const HOTKEY_NEEDS_DIGIT: &str = "Giữ phím bổ trợ rồi bấm một số từ 1 đến 9.";
-pub const HOTKEY_IN_USE: &str = "Tổ hợp này đang bị chương trình khác dùng. Chọn tổ hợp khác.";
-pub const HOTKEY_UNSUPPORTED: &str = "Hệ điều hành này chưa hỗ trợ phím tắt toàn cục.";
 
 pub fn hotkey_favorites_value(mods: &str) -> String {
     format!("{mods}+1…9")
 }
 
+// ---- tên preset -----------------------------------------------------------------------------
+
+/// Tên tiếng Anh của preset dựng sẵn theo id (dsp chỉ có tên tiếng Việt).
+fn builtin_name_en(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "natural" => "Original voice",
+        "male_deep" => "Deep male",
+        "male_young" => "Young male",
+        "female" => "Female",
+        "female_low" => "Low female",
+        "girl" => "Girl",
+        "boy" => "Boy",
+        "old_man" => "Old man",
+        "old_woman" => "Old woman",
+        "high" => "High-pitched",
+        "low" => "Low and hollow",
+        "night_storyteller" => "Late-night storyteller",
+        "radio_host" => "Radio host",
+        "commentator" => "Commentator",
+        "robot" => "Robot",
+        "monster" => "Monster",
+        "chipmunk" => "Chipmunk",
+        "walkie" => "Walkie-talkie",
+        "cave" => "In a cave",
+        _ => return None,
+    })
+}
+
+/// Tên hiển thị của preset: dựng sẵn dịch theo id, của người dùng giữ nguyên.
+pub fn preset_name(p: &Preset) -> String {
+    if p.group == PresetGroup::User {
+        return p.name.clone();
+    }
+    match lang() {
+        Lang::Vi => p.name.clone(),
+        Lang::En => builtin_name_en(&p.id).map_or_else(|| p.name.clone(), str::to_owned),
+    }
+}
+
+// ---- xuất/nhập preset, cập nhật ---------------------------------------------------------------
+
+pub fn export_done(name: &str) -> String {
+    match lang() {
+        Lang::Vi => format!("Đã xuất “{name}”."),
+        Lang::En => format!("Exported “{name}”."),
+    }
+}
+
+pub fn export_failed(e: &std::io::Error) -> String {
+    match lang() {
+        Lang::Vi => format!("Không xuất được preset: {e}. Chọn thư mục khác rồi thử lại."),
+        Lang::En => format!("Couldn't export the preset: {e}. Pick another folder and try again."),
+    }
+}
+
+pub fn import_done(n: usize) -> String {
+    match (lang(), n) {
+        (Lang::Vi, _) => format!("Đã nhập {n} preset."),
+        (Lang::En, 1) => "Imported 1 preset.".to_owned(),
+        (Lang::En, _) => format!("Imported {n} presets."),
+    }
+}
+
+pub fn import_failed(file: &str, why: &crate::transfer::ImportError) -> String {
+    use crate::transfer::ImportError::*;
+    let reason = match (why, lang()) {
+        (TooLarge, Lang::Vi) => "file quá lớn (tối đa 64 KB)".to_owned(),
+        (TooLarge, Lang::En) => "file is too large (64 KB max)".to_owned(),
+        (Unreadable(e), Lang::Vi) => format!("không đọc được file ({e})"),
+        (Unreadable(e), Lang::En) => format!("couldn't read the file ({e})"),
+        (NotPreset, Lang::Vi) => "không phải file preset của Timbre".to_owned(),
+        (NotPreset, Lang::En) => "not a Timbre preset file".to_owned(),
+        (Unsupported(v), Lang::Vi) => format!("phiên bản file {v} mới hơn bản Timbre này hỗ trợ"),
+        (Unsupported(v), Lang::En) => {
+            format!("file version {v} is newer than this Timbre supports")
+        }
+        (Empty, Lang::Vi) => "preset không có tên".to_owned(),
+        (Empty, Lang::En) => "the preset has no name".to_owned(),
+        (NotSaved(e), Lang::Vi) => format!("không lưu được vào kho preset ({e})"),
+        (NotSaved(e), Lang::En) => format!("couldn't save it to the preset folder ({e})"),
+    };
+    match lang() {
+        Lang::Vi => format!("Không nhập được “{file}”: {reason}."),
+        Lang::En => format!("Couldn't import “{file}”: {reason}."),
+    }
+}
+
+pub fn file_dialog_failed() -> &'static str {
+    pick(
+        "Không mở được hộp thoại chọn file.",
+        "Couldn't open the file dialog.",
+    )
+}
+
+pub fn version_line(ver: &str) -> String {
+    match lang() {
+        Lang::Vi => format!("Phiên bản {ver}"),
+        Lang::En => format!("Version {ver}"),
+    }
+}
+
+pub fn update_banner(ver: &str) -> String {
+    match lang() {
+        Lang::Vi => format!("Có Timbre {ver}"),
+        Lang::En => format!("Timbre {ver} is available"),
+    }
+}
+
+pub fn update_up_to_date(ver: &str) -> String {
+    match lang() {
+        Lang::Vi => format!("Bạn đang dùng bản mới nhất ({ver})."),
+        Lang::En => format!("You're on the latest version ({ver})."),
+    }
+}
+
 #[cfg(test)]
-mod cable_tests {
+mod tests {
     use super::*;
 
     #[test]
@@ -332,5 +580,64 @@ mod cable_tests {
         assert_eq!(cable_percent(0, 0), 0);
         assert_eq!(cable_percent(50, 100), 50);
         assert_eq!(cable_percent(500, 100), 100);
+    }
+
+    fn has_vietnamese_diacritics(s: &str) -> bool {
+        s.chars().any(|c| {
+            "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
+                .contains(c.to_lowercase().next().unwrap_or(c))
+        })
+    }
+
+    #[test]
+    fn english_strings_are_filled_and_free_of_vietnamese() {
+        let fields = all_fields(&EN);
+        assert!(fields.len() > 100);
+        for (name, s) in fields {
+            assert!(!s.trim().is_empty(), "en.{name} rỗng");
+            // Tên ngôn ngữ luôn viết bằng chính ngôn ngữ đó.
+            if name != "lang_vi" {
+                assert!(
+                    !has_vietnamese_diacritics(s),
+                    "en.{name} còn dấu tiếng Việt: {s}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn vietnamese_strings_are_filled_and_differ_from_english_somewhere() {
+        let vi = all_fields(&VI);
+        let en = all_fields(&EN);
+        for (name, s) in &vi {
+            assert!(!s.trim().is_empty(), "vi.{name} rỗng");
+        }
+        let same = vi.iter().zip(&en).filter(|(a, b)| a.1 == b.1).count();
+        assert!(same < vi.len() / 4, "quá nhiều chuỗi vi trùng en: {same}");
+    }
+
+    #[test]
+    fn every_builtin_preset_has_an_english_name() {
+        for p in timbre_dsp::builtin_presets() {
+            let en = builtin_name_en(&p.id);
+            assert!(en.is_some(), "preset {} chưa có tên tiếng Anh", p.id);
+            assert!(!has_vietnamese_diacritics(en.unwrap()));
+        }
+    }
+
+    #[test]
+    fn locale_mapping() {
+        assert_eq!(lang_from_locale(Some("vi-VN")), Lang::Vi);
+        assert_eq!(lang_from_locale(Some("vi")), Lang::Vi);
+        assert_eq!(lang_from_locale(Some("VI_VN")), Lang::Vi);
+        assert_eq!(lang_from_locale(Some("en-US")), Lang::En);
+        assert_eq!(lang_from_locale(Some("fr-FR")), Lang::En);
+        assert_eq!(lang_from_locale(None), Lang::En);
+    }
+
+    #[test]
+    fn explicit_choice_overrides_system() {
+        assert_eq!(resolve(LangPref::Vi), Lang::Vi);
+        assert_eq!(resolve(LangPref::En), Lang::En);
     }
 }

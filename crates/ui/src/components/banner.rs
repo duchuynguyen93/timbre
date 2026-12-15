@@ -31,6 +31,8 @@ pub struct Banner {
     kind: BannerKind,
     text: SharedString,
     action: Option<(SharedString, Handler)>,
+    /// Nút thứ hai cạnh nút chính (vd "Bỏ qua bản này").
+    action2: Option<(SharedString, Handler)>,
     dismiss: Option<Handler>,
 }
 
@@ -40,6 +42,7 @@ impl Banner {
             kind,
             text: text.into(),
             action: None,
+            action2: None,
             dismiss: None,
         }
     }
@@ -50,6 +53,15 @@ impl Banner {
         f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.action = Some((label.into(), Box::new(f)));
+        self
+    }
+
+    pub fn action2(
+        mut self,
+        label: impl Into<SharedString>,
+        f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.action2 = Some((label.into(), Box::new(f)));
         self
     }
 
@@ -91,6 +103,14 @@ impl RenderOnce for Banner {
                 d.child(
                     Button::new("banner-action", label)
                         .kind(ButtonKind::Secondary)
+                        .height(theme::H26)
+                        .on_click(f),
+                )
+            })
+            .when_some(self.action2, |d, (label, f)| {
+                d.child(
+                    Button::new("banner-action2", label)
+                        .kind(ButtonKind::Ghost)
                         .height(theme::H26)
                         .on_click(f),
                 )

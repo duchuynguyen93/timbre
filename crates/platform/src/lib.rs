@@ -11,5 +11,6 @@ pub mod instance;
 pub mod main_window;
 pub mod paths;
 pub mod tray;
+pub mod update;
 
 pub use cable::CableError;

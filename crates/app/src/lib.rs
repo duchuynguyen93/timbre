@@ -14,6 +14,7 @@ mod meters;
 mod presets;
 mod settings;
 mod texts;
+mod transfer;
 mod view;
 
 #[cfg(test)]
@@ -62,14 +63,17 @@ pub fn run() -> ExitCode {
             }
         }
     };
-    let saved = settings::Settings::load(&files::config_dir().join("settings.json")).window;
+    let loaded = settings::Settings::load(&files::config_dir().join("settings.json"));
+    let saved = loaded.window;
+    texts::set_lang(texts::resolve(loaded.language));
 
     gpui_kit::application()
         .with_assets(assets::Assets)
         .run(move |cx| {
             gpui_kit::init(cx);
             load_fonts(cx);
-            theme::apply(cx);
+            // Palette đúng được chọn lại trong `TimbreApp::new` khi đã có cửa sổ (đọc appearance của nó).
+            theme::apply(cx, app::scheme_for(loaded.theme, cx.window_appearance()));
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();

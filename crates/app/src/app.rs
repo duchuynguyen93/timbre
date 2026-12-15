@@ -18,7 +18,9 @@ use timbre_engine::{
 use timbre_platform::hotkey::{Chord, Hotkeys, Key, Mods};
 use timbre_platform::instance;
 use timbre_platform::tray::{Tray, TrayEvent};
+use timbre_platform::update::{self, Release};
 use timbre_platform::{autostart, main_window};
+use timbre_ui::theme::Scheme;
 use timbre_ui::{db_from_peak, theme};
 
 use crate::bridge::Session;
@@ -28,8 +30,9 @@ use crate::knobs::{self, Knob};
 use crate::link::{self, Link, Needed, Outcome, Phase, StartTicket};
 use crate::meters::MeterState;
 use crate::presets::{self, UserStore};
-use crate::settings::{MAX_FAVORITES, MicSettings, Settings};
+use crate::settings::{LangPref, MAX_FAVORITES, MicSettings, Settings, ThemePref};
 use crate::texts;
+use crate::transfer;
 
 /// Nhịp poll khi engine chạy (~30 lần/s).
 const TICK_RUNNING: Duration = Duration::from_millis(33);
@@ -65,9 +68,44 @@ impl Tab {
     }
 }
 
-/// Thông báo lỗi hiện ở banner đỏ dưới thanh trên cùng.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NoticeKind {
+    Error,
+    Info,
+}
+
+/// Thông báo hiện ở banner dưới thanh trên cùng (đỏ cho lỗi, xám cho tin báo).
 pub struct Notice {
     pub text: String,
+    pub kind: NoticeKind,
+}
+
+/// Số thông báo giữ cùng lúc (nhập nhiều file lỗi sẽ báo từng file).
+const MAX_NOTICES: usize = 6;
+
+/// Hỏi GitHub lần đầu sau chừng này kể từ lúc mở app, rồi lặp lại mỗi [`UPDATE_EVERY`].
+const UPDATE_FIRST_DELAY: Duration = Duration::from_secs(10);
+const UPDATE_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Kết quả lần kiểm tra bản mới gần nhất, hiện cạnh nút "Kiểm tra ngay".
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum UpdateStatus {
+    Idle,
+    Checking,
+    UpToDate,
+    Failed,
+}
+
+/// Palette thật cho lựa chọn của người dùng và giao diện hiện tại của hệ điều hành.
+pub fn scheme_for(pref: ThemePref, system: WindowAppearance) -> Scheme {
+    match pref {
+        ThemePref::Light => Scheme::Light,
+        ThemePref::Dark => Scheme::Dark,
+        ThemePref::System => match system {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => Scheme::Dark,
+            WindowAppearance::Light | WindowAppearance::VibrantLight => Scheme::Light,
+        },
+    }
 }
 
 pub enum CalibUi {
@@ -179,7 +217,11 @@ pub struct TimbreApp {
     last_tick: Instant,
     params_dirty: bool,
     save_due: Option<Instant>,
-    pub notice: Option<Notice>,
+    pub notices: Vec<Notice>,
+    /// Bản mới trên GitHub chưa bị bỏ qua/đóng (banner "Có Timbre ...").
+    pub update: Option<Release>,
+    pub update_status: UpdateStatus,
+    next_update_check: Option<Instant>,
 
     pub tab: Tab,
     pub dialog: DialogState,
@@ -253,7 +295,10 @@ impl TimbreApp {
             last_tick: Instant::now(),
             params_dirty: false,
             save_due: None,
-            notice: None,
+            notices: Vec::new(),
+            update: None,
+            update_status: UpdateStatus::Idle,
+            next_update_check: Some(Instant::now() + UPDATE_FIRST_DELAY),
             tab: Tab::Voice,
             dialog: DialogState::None,
             dialog_focus: cx.focus_handle(),
@@ -291,6 +336,10 @@ impl TimbreApp {
                 this.cable_ui = ui;
             }
         }
+        texts::set_lang(texts::resolve(this.settings.language));
+        if this.demo && crate::demo::update_banner() {
+            this.update = Some(crate::demo::release());
+        }
         let merged = this.merged();
         for knob in knobs::ALL {
             let (min, max, step) = knob.range();
@@ -326,7 +375,12 @@ impl TimbreApp {
         {
             this.tab = tab;
         }
-        theme::tint_sliders(cx, this.tab_tint());
+        this.apply_scheme(window, cx);
+        let weak = cx.weak_entity();
+        let appearance_sub = window.observe_window_appearance(move |window, app| {
+            let _ = weak.update(app, |this, cx| this.on_appearance_changed(window, cx));
+        });
+        this._subs.push(appearance_sub);
         if this.demo && this.link.phase() == Phase::Running {
             this.stats = Some(crate::demo::stats());
             this.cutoffs = (3_800.0, 3_800.0);
@@ -485,9 +539,10 @@ impl TimbreApp {
         self.settings.voice = self.voice;
         if let Err(e) = self.settings.save(&self.settings_path) {
             log::warn!("không lưu được settings.json: {e}");
-            self.notice = Some(Notice {
-                text: texts::SETTINGS_SAVE_FAILED.to_owned(),
-            });
+            self.push_notice(
+                NoticeKind::Error,
+                texts::t().settings_save_failed.to_owned(),
+            );
             cx.notify();
         }
     }
@@ -570,8 +625,10 @@ impl TimbreApp {
         cx.notify();
     }
 
-    pub fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
-        self.notice = None;
+    pub fn dismiss_notice(&mut self, i: usize, cx: &mut Context<Self>) {
+        if i < self.notices.len() {
+            self.notices.remove(i);
+        }
         cx.notify();
     }
 
@@ -611,6 +668,244 @@ impl TimbreApp {
 
     pub fn open_url(&self, cx: &mut Context<Self>, url: &str) {
         cx.open_url(url);
+    }
+
+    pub fn push_notice(&mut self, kind: NoticeKind, text: String) {
+        self.notices.push(Notice { text, kind });
+        if self.notices.len() > MAX_NOTICES {
+            self.notices.remove(0);
+        }
+    }
+
+    // ---- giao diện sáng/tối, ngôn ngữ -----------------------------------------------------
+
+    /// Chọn palette theo cài đặt (và giao diện hiện tại của hệ điều hành), rồi vẽ lại.
+    pub fn apply_scheme(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let scheme = scheme_for(self.settings.theme, window.appearance());
+        theme::apply(cx, scheme);
+        theme::tint_sliders(cx, self.tab_tint());
+        cx.notify();
+    }
+
+    pub fn set_theme(&mut self, pref: ThemePref, window: &Window, cx: &mut Context<Self>) {
+        self.settings.theme = pref;
+        self.save_soon();
+        self.apply_scheme(window, cx);
+    }
+
+    /// Hệ điều hành đổi sáng/tối: chỉ ảnh hưởng khi đang để "Theo hệ thống".
+    fn on_appearance_changed(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.settings.theme == ThemePref::System {
+            self.apply_scheme(window, cx);
+        }
+    }
+
+    /// Đổi ngôn ngữ áp ngay: chuỗi trong view đọc lại ở lần vẽ kế, menu khay cập nhật tại đây.
+    pub fn set_language(&mut self, pref: LangPref, cx: &mut Context<Self>) {
+        self.settings.language = pref;
+        texts::set_lang(texts::resolve(pref));
+        if let Some(t) = &self.tray {
+            t.set_labels(&texts::tray_labels());
+        }
+        self.sync_tray_favorites();
+        self.save_soon();
+        cx.notify();
+    }
+
+    // ---- bản mới ---------------------------------------------------------------------------
+
+    fn spawn_update_check(&mut self, manual: bool, cx: &mut Context<Self>) {
+        if self.update_status == UpdateStatus::Checking {
+            return;
+        }
+        self.update_status = UpdateStatus::Checking;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = cx
+                .background_executor()
+                .spawn(async { update::check_latest(env!("CARGO_PKG_VERSION")) })
+                .await;
+            let _ = this.update(cx, |this, cx| this.on_update_checked(res, manual, cx));
+        })
+        .detach();
+    }
+
+    fn on_update_checked(
+        &mut self,
+        res: Result<Option<Release>, update::UpdateError>,
+        manual: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.next_update_check = Some(Instant::now() + UPDATE_EVERY);
+        self.update_status = UpdateStatus::Idle;
+        match res {
+            Ok(Some(r)) => {
+                // Kiểm tự động không nhắc lại bản đã bỏ qua; bấm "Kiểm tra ngay" thì vẫn cho thấy.
+                let skipped = self.settings.skipped_update.as_deref() == Some(r.version.as_str());
+                if manual || !skipped {
+                    self.update = Some(r);
+                }
+            }
+            Ok(None) => {
+                self.update = None;
+                self.update_status = UpdateStatus::UpToDate;
+            }
+            Err(e) => {
+                log::info!("không kiểm tra được bản mới: {e}");
+                if manual {
+                    self.update_status = UpdateStatus::Failed;
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn check_updates_now(&mut self, cx: &mut Context<Self>) {
+        if !self.demo {
+            self.spawn_update_check(true, cx);
+        }
+    }
+
+    pub fn set_auto_update(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.settings.auto_update_check = on;
+        if on {
+            self.next_update_check = Some(Instant::now());
+        }
+        self.save_soon();
+        cx.notify();
+    }
+
+    pub fn open_update_page(&self, cx: &mut Context<Self>) {
+        if let Some(r) = &self.update {
+            cx.open_url(&r.url);
+        }
+    }
+
+    pub fn skip_update(&mut self, cx: &mut Context<Self>) {
+        if let Some(r) = self.update.take() {
+            self.settings.skipped_update = Some(r.version);
+            self.save_soon();
+        }
+        cx.notify();
+    }
+
+    /// Đóng banner đến lần kiểm tra sau (không "bỏ qua bản này").
+    pub fn dismiss_update(&mut self, cx: &mut Context<Self>) {
+        self.update = None;
+        cx.notify();
+    }
+
+    // ---- xuất/nhập preset ------------------------------------------------------------------
+
+    /// "Xuất…": hộp thoại lưu file, rồi ghi ở luồng nền.
+    pub fn export_current(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self
+            .current_preset()
+            .filter(|p| p.group == PresetGroup::User)
+        else {
+            return;
+        };
+        let preset = UserPreset {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            params: p.params,
+        };
+        let dir = dirs::document_dir()
+            .or_else(dirs::home_dir)
+            .unwrap_or_else(std::env::temp_dir);
+        let rx = cx.prompt_for_new_path(&dir, Some(&transfer::suggested_file_name(&preset.name)));
+        cx.spawn(async move |this, cx| {
+            let path = match rx.await {
+                Ok(Ok(Some(path))) => transfer::ensure_extension(path),
+                Ok(Ok(None)) => return,
+                _ => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.push_notice(NoticeKind::Error, texts::file_dialog_failed().to_owned());
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let name = preset.name.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move { transfer::export_to(&preset, &path) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match res {
+                    Ok(()) => this.push_notice(NoticeKind::Info, texts::export_done(&name)),
+                    Err(e) => {
+                        log::warn!("không xuất được preset: {e}");
+                        this.push_notice(NoticeKind::Error, texts::export_failed(&e));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// "Nhập preset…": chọn nhiều file, đọc + ghi ở luồng nền; lỗi từng file báo riêng.
+    pub fn import_presets(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let paths = match rx.await {
+                Ok(Ok(Some(paths))) if !paths.is_empty() => paths,
+                Ok(Ok(_)) => return,
+                _ => {
+                    let _ = this.update(cx, |this, cx| {
+                        this.push_notice(NoticeKind::Error, texts::file_dialog_failed().to_owned());
+                        cx.notify();
+                    });
+                    return;
+                }
+            };
+            let Ok((store, existing)) = this.update(cx, |this, _| {
+                (this.store.clone(), this.user_presets.clone())
+            }) else {
+                return;
+            };
+            let outcomes = cx
+                .background_executor()
+                .spawn(async move { transfer::import_files(&paths, &store, &existing) })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.finish_import(outcomes, window, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn finish_import(
+        &mut self,
+        outcomes: Vec<transfer::Outcome>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut imported = Vec::new();
+        let mut errors = Vec::new();
+        for o in outcomes {
+            match o.result {
+                Ok(p) => imported.push(p.id),
+                Err(e) => errors.push(texts::import_failed(&o.file, &e)),
+            }
+        }
+        if !imported.is_empty() {
+            self.reload_presets();
+            self.push_notice(NoticeKind::Info, texts::import_done(imported.len()));
+            if let Some(last) = imported.last() {
+                self.select_preset(last, window, cx);
+            }
+        }
+        for text in errors {
+            self.push_notice(NoticeKind::Error, text);
+        }
+        cx.notify();
     }
 
     // ---- thiết bị ------------------------------------------------------------------------
@@ -690,7 +985,7 @@ impl TimbreApp {
     }
 
     fn turn_on(&mut self, cx: &mut Context<Self>) {
-        self.notice = None;
+        self.notices.clear();
         if let Some(ticket) = self.link.press_on() {
             self.settings.last_voice_on = true;
             self.save_soon();
@@ -806,9 +1101,7 @@ impl TimbreApp {
             (Outcome::Stale, Ok(session)) => Self::drop_in_background(session, cx),
             (Outcome::FailedManual, Err(e)) => {
                 log::warn!("không bật được engine: {e}");
-                self.notice = Some(Notice {
-                    text: texts::engine_error(&e),
-                });
+                self.push_notice(NoticeKind::Error, texts::engine_error(&e));
             }
             (Outcome::FailedAuto, Err(e)) => log::info!("chưa nối lại được thiết bị: {e}"),
             _ => {}
@@ -876,7 +1169,7 @@ impl TimbreApp {
         let initial = initial.to_owned();
         let input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(texts::DLG_NAME_PLACEHOLDER)
+                .placeholder(texts::t().dlg_name_placeholder)
                 .default_value(initial)
         });
         input.update(cx, |i, cx| i.focus(window, cx));
@@ -982,9 +1275,7 @@ impl TimbreApp {
             Err(e) => {
                 log::warn!("không lưu được preset: {e}");
                 self.dialog = DialogState::None;
-                self.notice = Some(Notice {
-                    text: texts::preset_io_error(&e),
-                });
+                self.push_notice(NoticeKind::Error, texts::preset_io_error(&e));
             }
         }
         cx.notify();
@@ -1007,9 +1298,7 @@ impl TimbreApp {
             up.name = name;
             if let Err(e) = self.store.save(&up) {
                 log::warn!("không đổi tên được preset: {e}");
-                self.notice = Some(Notice {
-                    text: texts::preset_io_error(&e),
-                });
+                self.push_notice(NoticeKind::Error, texts::preset_io_error(&e));
             }
             self.reload_presets();
         }
@@ -1024,9 +1313,7 @@ impl TimbreApp {
         let id = id.clone();
         if let Err(e) = self.store.delete(&id) {
             log::warn!("không xoá được preset: {e}");
-            self.notice = Some(Notice {
-                text: texts::preset_io_error(&e),
-            });
+            self.push_notice(NoticeKind::Error, texts::preset_io_error(&e));
         }
         self.reload_presets();
         self.dialog = DialogState::None;
@@ -1137,9 +1424,7 @@ impl TimbreApp {
         if self.demo || self.write_autostart(on) {
             self.autostart_on = on;
         } else {
-            self.notice = Some(Notice {
-                text: texts::AUTOSTART_FAILED.to_owned(),
-            });
+            self.push_notice(NoticeKind::Error, texts::t().autostart_failed.to_owned());
         }
         cx.notify();
     }
@@ -1158,9 +1443,7 @@ impl TimbreApp {
         if let Some(i) = self.settings.favorites.iter().position(|f| f == id) {
             self.settings.favorites.remove(i);
         } else if self.settings.favorites.len() >= MAX_FAVORITES {
-            self.notice = Some(Notice {
-                text: texts::FAV_FULL.to_owned(),
-            });
+            self.push_notice(NoticeKind::Error, texts::t().fav_full.to_owned());
         } else {
             self.settings.favorites.push(id.to_owned());
         }
@@ -1192,7 +1475,7 @@ impl TimbreApp {
             .favorites
             .iter()
             .filter_map(|id| self.presets.iter().find(|p| &p.id == id))
-            .map(|p| p.name.clone())
+            .map(texts::preset_name)
             .collect();
         if let Some(t) = &mut self.tray {
             t.set_favorites(&names);
@@ -1249,7 +1532,7 @@ impl TimbreApp {
         bindings.sort_by_key(|(tag, _)| Some(slot_of(*tag)) == edited);
         for (tag, result) in h.set(&bindings) {
             if result.is_err() {
-                self.hotkey_warn[slot_of(tag).index()] = Some(texts::HOTKEY_IN_USE);
+                self.hotkey_warn[slot_of(tag).index()] = Some(texts::t().hotkey_in_use);
             }
         }
     }
@@ -1307,7 +1590,7 @@ impl TimbreApp {
             meta: m.platform,
         };
         let Some(chord) = Chord::new(mods, key) else {
-            self.hotkey_warn[slot.index()] = Some(texts::HOTKEY_NEEDS_MOD);
+            self.hotkey_warn[slot.index()] = Some(texts::t().hotkey_needs_mod);
             cx.notify();
             return;
         };
@@ -1317,7 +1600,7 @@ impl TimbreApp {
             HotkeySlot::ToggleBypass => h.toggle_bypass = chord.to_string(),
             HotkeySlot::Favorites => {
                 if !matches!(key, Key::Digit(1..=9)) {
-                    self.hotkey_warn[slot.index()] = Some(texts::HOTKEY_NEEDS_DIGIT);
+                    self.hotkey_warn[slot.index()] = Some(texts::t().hotkey_needs_digit);
                     cx.notify();
                     return;
                 }
@@ -1403,7 +1686,18 @@ impl TimbreApp {
             self.hidden = false;
             cx.notify();
         }
+        if self.demo && crate::demo::scroll_to_bottom() {
+            // Chỉ để chụp màn hình phần cuối tab Cài đặt.
+            self.scroll_settings.scroll_to_bottom();
+            cx.notify();
+        }
         self.poll_external(window, cx);
+        if !self.demo
+            && self.settings.auto_update_check
+            && self.next_update_check.is_some_and(|t| now >= t)
+        {
+            self.spawn_update_check(false, cx);
+        }
         if let Some(t) = &self.tray {
             t.set_voice_on(self.link.wanted());
         }
@@ -1507,5 +1801,29 @@ impl TimbreApp {
         self.cutoffs = cutoffs;
         self.stats = Some(stats);
         self.redraw(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::WindowAppearance;
+
+    use super::{Scheme, ThemePref, scheme_for};
+
+    #[test]
+    fn explicit_theme_ignores_the_system() {
+        for sys in [WindowAppearance::Light, WindowAppearance::Dark] {
+            assert_eq!(scheme_for(ThemePref::Light, sys), Scheme::Light);
+            assert_eq!(scheme_for(ThemePref::Dark, sys), Scheme::Dark);
+        }
+    }
+
+    #[test]
+    fn system_theme_follows_the_window_appearance() {
+        let s = |a| scheme_for(ThemePref::System, a);
+        assert_eq!(s(WindowAppearance::Light), Scheme::Light);
+        assert_eq!(s(WindowAppearance::VibrantLight), Scheme::Light);
+        assert_eq!(s(WindowAppearance::Dark), Scheme::Dark);
+        assert_eq!(s(WindowAppearance::VibrantDark), Scheme::Dark);
     }
 }

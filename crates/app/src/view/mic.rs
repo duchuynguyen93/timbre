@@ -17,12 +17,15 @@ use crate::texts;
 /// Hiệu chỉnh kẹp mỗi băng trong ±6 dB.
 const GAIN_RANGE_DB: f32 = 6.0;
 
-const SOURCES: [(BandSource, &str); 4] = [
-    (BandSource::Auto, texts::SOURCE_AUTO),
-    (BandSource::Narrow4k, texts::SOURCE_NARROW),
-    (BandSource::Wide8k, texts::SOURCE_WIDE),
-    (BandSource::Full, texts::SOURCE_FULL),
-];
+fn sources() -> [(BandSource, &'static str); 4] {
+    let t = texts::t();
+    [
+        (BandSource::Auto, t.source_auto),
+        (BandSource::Narrow4k, t.source_narrow),
+        (BandSource::Wide8k, t.source_wide),
+        (BandSource::Full, t.source_full),
+    ]
+}
 
 fn fact(label: &str, value: String) -> Div {
     div()
@@ -44,9 +47,9 @@ impl TimbreApp {
         let name = dev.map_or_else(
             || {
                 if self.inputs.is_empty() {
-                    texts::MIC_NOT_FOUND.to_owned()
+                    texts::t().mic_not_found.to_owned()
                 } else {
-                    texts::MIC_DEFAULT_NAME.to_owned()
+                    texts::t().mic_default_name.to_owned()
                 }
             },
             |d| d.name.clone(),
@@ -62,18 +65,18 @@ impl TimbreApp {
         let detected_text = if running && detected > 0.0 {
             texts::cutoff_text(detected)
         } else if running {
-            texts::DETECT_NEEDS_ENGINE.to_owned()
+            texts::t().detect_needs_engine.to_owned()
         } else {
             texts::NO_DATA.to_owned()
         };
         let used_text = if running && used > 0.0 {
             texts::cutoff_text(used)
         } else if running && self.settings.mic.clear.enabled {
-            texts::CUTOFF_OFF.to_owned()
+            texts::t().cutoff_off.to_owned()
         } else {
             texts::NO_DATA.to_owned()
         };
-        let mut card = Card::new(texts::MIC_CARD_STATUS)
+        let mut card = Card::new(texts::t().mic_card_status)
             .child(
                 div()
                     .flex()
@@ -92,9 +95,9 @@ impl TimbreApp {
                     .flex()
                     .flex_row()
                     .gap(theme::S32)
-                    .child(fact(texts::LABEL_NATIVE_RATE, texts::rate_text(rate)))
-                    .child(fact(texts::LABEL_DETECTED_CUTOFF, detected_text))
-                    .child(fact(texts::LABEL_USED_CUTOFF, used_text)),
+                    .child(fact(texts::t().label_native_rate, texts::rate_text(rate)))
+                    .child(fact(texts::t().label_detected_cutoff, detected_text))
+                    .child(fact(texts::t().label_used_cutoff, used_text)),
             );
         if hfp {
             card = card.trailing(Chip::new(
@@ -108,23 +111,23 @@ impl TimbreApp {
     fn clear_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let e = cx.entity();
         let clear = self.settings.mic.clear;
-        let source_idx = SOURCES
+        let source_idx = sources()
             .iter()
             .position(|(s, _)| *s == clear.source)
             .unwrap_or(0);
         let e2 = e.clone();
-        Card::new(texts::CARD_CLEAR)
+        Card::new(texts::t().card_clear)
             .tint(theme::clear_wash())
             .child(
                 SwitchRow::new(
-                    texts::CLEAR_SWITCH,
+                    texts::t().clear_switch,
                     Switch::new("clear-switch", clear.enabled)
                         .color(theme::clear())
                         .on_change(move |on, _, app| {
                             e.update(app, |this, cx| this.set_clear_enabled(on, cx));
                         }),
                 )
-                .hint(texts::CLEAR_SWITCH_HINT),
+                .hint(texts::t().clear_switch_hint),
             )
             .child(
                 div()
@@ -132,18 +135,18 @@ impl TimbreApp {
                     .flex_col()
                     .gap(theme::S8)
                     .py(theme::S4)
-                    .child(div().text_role(Role::Body).child(texts::SOURCE_LABEL))
+                    .child(div().text_role(Role::Body).child(texts::t().source_label))
                     .child(
                         Segmented::new(
                             "band-source",
-                            SOURCES.iter().map(|(_, l)| (*l).into()).collect(),
+                            sources().iter().map(|(_, l)| (*l).into()).collect(),
                             source_idx,
                         )
                         .height(theme::H30)
                         .fill()
                         .tint(theme::clear())
                         .on_select(move |i, _, app| {
-                            e2.update(app, |this, cx| this.set_band_source(SOURCES[i].0, cx));
+                            e2.update(app, |this, cx| this.set_band_source(sources()[i].0, cx));
                         }),
                     ),
             )
@@ -156,17 +159,17 @@ impl TimbreApp {
 
     fn denoise_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let e = cx.entity();
-        Card::new(texts::CARD_DENOISE)
+        Card::new(texts::t().card_denoise)
             .child(
                 SwitchRow::new(
-                    texts::DENOISE_SWITCH,
+                    texts::t().denoise_switch,
                     Switch::new("denoise-switch", self.settings.mic.denoise)
                         .color(theme::clear())
                         .on_change(move |on, _, app| {
                             e.update(app, |this, cx| this.set_denoise(on, cx));
                         }),
                 )
-                .hint(texts::DENOISE_HINT),
+                .hint(texts::t().denoise_hint),
             )
             .child(self.param(Knob::DenoiseMix))
             .child(self.param(Knob::InputGain))
@@ -180,12 +183,12 @@ impl TimbreApp {
         let has_gains = gains.iter().any(|g| g.abs() > 0.05);
 
         let main_button = if busy {
-            Button::new("calib", texts::CALIBRATE_CANCEL).on_click({
+            Button::new("calib", texts::t().calibrate_cancel).on_click({
                 let e = e.clone();
                 move |_, _, app| e.update(app, |this, cx| this.cancel_calibration(cx))
             })
         } else {
-            Button::new("calib", texts::CALIBRATE_BTN)
+            Button::new("calib", texts::t().calibrate_btn)
                 .kind(ButtonKind::Clear)
                 .icon("mic")
                 .disabled(!running)
@@ -198,7 +201,7 @@ impl TimbreApp {
             CalibUi::Waiting(_) => Some(
                 div()
                     .text_role(Role::Caption)
-                    .child(texts::CALIBRATE_WAITING)
+                    .child(texts::t().calibrate_waiting)
                     .into_any_element(),
             ),
             CalibUi::Running(p) => Some(Progress::new(*p, theme::clear()).into_any_element()),
@@ -206,7 +209,7 @@ impl TimbreApp {
                 div()
                     .text_role(Role::Body)
                     .text_color(theme::warn())
-                    .child(texts::CALIBRATE_FAILED)
+                    .child(texts::t().calibrate_failed)
                     .into_any_element(),
             ),
             _ => None,
@@ -220,8 +223,12 @@ impl TimbreApp {
             GAIN_RANGE_DB,
             theme::clear(),
         );
-        Card::new(texts::CARD_CALIBRATE)
-            .child(div().text_role(Role::Caption).child(texts::CALIBRATE_HINT))
+        Card::new(texts::t().card_calibrate)
+            .child(
+                div()
+                    .text_role(Role::Caption)
+                    .child(texts::t().calibrate_hint),
+            )
             .child(
                 div()
                     .flex()
@@ -230,7 +237,7 @@ impl TimbreApp {
                     .gap(theme::S8)
                     .child(main_button)
                     .child(
-                        Button::new("calib-reset", texts::CALIBRATE_RESET)
+                        Button::new("calib-reset", texts::t().calibrate_reset)
                             .icon("rotate-ccw")
                             .disabled(!has_gains || busy)
                             .on_click({
@@ -245,7 +252,7 @@ impl TimbreApp {
                 div()
                     .text_role(Role::Caption)
                     .text_color(theme::warn())
-                    .child(texts::CALIBRATE_NEEDS_ENGINE)
+                    .child(texts::t().calibrate_needs_engine)
             }))
             .children(status)
             .child(
@@ -253,16 +260,16 @@ impl TimbreApp {
                     .text_role(Role::Caption)
                     .mt(theme::S8)
                     .child(if has_gains {
-                        texts::CALIBRATE_DONE
+                        texts::t().calibrate_done
                     } else {
-                        texts::CALIBRATE_RESET_DONE
+                        texts::t().calibrate_reset_done
                     }),
             )
             .child(bars)
     }
 
     fn why_card(&self) -> impl IntoElement {
-        Card::new(texts::WHY_TITLE).children(texts::WHY_BULLETS.iter().map(|t| {
+        Card::new(texts::t().why_title).children(texts::t().why_bullets().into_iter().map(|t| {
             div()
                 .flex()
                 .flex_row()
@@ -281,7 +288,7 @@ impl TimbreApp {
                         .min_w_0()
                         .text_role(Role::Body)
                         .text_color(theme::text_muted())
-                        .child(*t),
+                        .child(t),
                 )
         }))
     }
@@ -300,8 +307,8 @@ impl TimbreApp {
             .gap(theme::S16)
             .child(self.mic_status_card())
             .children(suggest.then(|| {
-                Banner::new(BannerKind::Clear, texts::BANNER_SUGGEST_CLEAR)
-                    .action(texts::BANNER_SUGGEST_ACTION, move |_, _, app| {
+                Banner::new(BannerKind::Clear, texts::t().banner_suggest_clear)
+                    .action(texts::t().banner_suggest_action, move |_, _, app| {
                         e.update(app, |this, cx| this.set_clear_enabled(true, cx))
                     })
             }))

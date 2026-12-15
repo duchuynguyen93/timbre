@@ -10,7 +10,7 @@ Cách tổ chức học theo playbook Arke (chỉ học cách tổ chức, khôn
 | `crates/stretch` | `timbre-stretch` | Signalsmith Stretch (C++ header-only) qua FFI viết tay | — | không |
 | `crates/dsp` | `timbre-dsp` | DSP thuần: `VoiceChain`, preset, Clear Mic, hiệu chỉnh; không I/O | `timbre-stretch` | không |
 | `crates/engine` | `timbre-engine` | cpal: mic → `Processor` → cable (+ nghe lại); ring buffer, bù lệch đồng hồ, đo mức | — (qua trait `Processor`) | không |
-| `crates/platform` | `timbre-platform` | Mọi lời gọi hệ điều hành/mạng: tải + kiểm SHA-256 + giải nén gói VB-Cable (`cable`), mở bộ cài với UAC (`elevate`), khay hệ thống (`tray`, crate `tray-icon`), phím tắt toàn cục (`hotkey`, crate `global-hotkey`; kiểu `Chord` parse/format thuần), shortcut khởi động cùng Windows (`autostart`), một phiên duy nhất (`instance`), ẩn/hiện cửa sổ chính (`main_window`), thư mục dữ liệu (`paths`). Mỗi mục là facade + bản thật + `unported.rs` cho OS chưa port (`tray`/`hotkey` có bản thật cả macOS để dev) | — | không |
+| `crates/platform` | `timbre-platform` | Mọi lời gọi hệ điều hành/mạng: tải + kiểm SHA-256 + giải nén gói VB-Cable (`cable`), mở bộ cài với UAC (`elevate`), khay hệ thống (`tray`, crate `tray-icon`), phím tắt toàn cục (`hotkey`, crate `global-hotkey`; kiểu `Chord` parse/format thuần), shortcut khởi động cùng Windows (`autostart`), một phiên duy nhất (`instance`), ẩn/hiện cửa sổ chính (`main_window`), thư mục dữ liệu (`paths`), kiểm tra bản mới trên GitHub Releases (`update`: một GET, so x.y.z, parse JSON thuần có test). Mỗi mục là facade + bản thật + `unported.rs` cho OS chưa port (`tray`/`hotkey` có bản thật cả macOS để dev) | — | không |
 | `crates/ui` | `timbre-ui` | Design system: token theo vai trò (`theme.rs`) + component dùng chung | GPUI | có |
 | `crates/app` | `timbre` | Library + bin: cửa sổ, ba tab, cài đặt, preset người dùng, nối engine ↔ UI | tất cả | có |
 | `crates/cli` | `timbre-cli` | Render WAV, liệt kê thiết bị, chạy live (không giao diện) | dsp, engine | không |
@@ -34,7 +34,13 @@ chạy được không cần giao diện (CLI dùng chung).
    Trong `crates/app` cấm `rgb(`, `hsla(`, `px(<số>)` (kiểm bằng test, xem dưới).
 2. **Component** là `RenderOnce` nhận input tường minh, không đọc state app. Thiếu kiểu thì thêm variant ở
    `timbre-ui`, không vẽ lại trong `timbre`.
-3. **Chuỗi giao diện** (tiếng Việt) gom ở `crates/app/src/texts.rs`; thêm ngôn ngữ = thêm một bản file đó.
+3. **Chuỗi giao diện** gom ở `crates/app/src/texts.rs`, hai ngôn ngữ (Tiếng Việt, English). Chuỗi tĩnh khai báo
+   trong macro `strings!` với CẢ HAI bản (`tên: "vi", "en";`): thiếu bản en thì macro không khớp, build lỗi. Chuỗi có
+   tham số là hàm `match` trên `Lang` không có nhánh `_` (thêm ngôn ngữ thì compiler chỉ ra từng chỗ). View đọc
+   `texts::t().tên`; ngôn ngữ là biến toàn cục (`set_lang`), chọn từ cài đặt (Theo hệ thống dùng `sys-locale`:
+   `vi*` → Tiếng Việt, khác → English) và đổi là áp ngay. Tên preset dựng sẵn dịch theo id ở `texts::preset_name`
+   (dsp chỉ có tên tiếng Việt; test bắt preset mới thiếu bản dịch); preset người dùng giữ nguyên tên. Test quét
+   chuỗi en không rỗng và không có dấu tiếng Việt.
 4. **`render` chỉ vẽ**: không gọi engine, không đọc/ghi file, không liệt kê thiết bị. State chỉ đổi qua
    method của `TimbreApp` có `cx.notify()`. Việc định kỳ (poll `engine.stats()`, gửi tham số, lưu trễ) nằm ở
    một timer `cx.spawn` (~30 Hz khi engine chạy, 4 Hz khi rảnh và không vẽ lại).
@@ -49,9 +55,11 @@ chạy được không cần giao diện (CLI dùng chung).
 - `crates/app/src/source_check.rs`: test quét nguồn của `crates/app/src`, bắt `rgb(`/`rgba(`/`hsla(`,
   `px(<số>`, `Mutex`/`RwLock`, và chuỗi có dấu (UI) ngoài `texts.rs`. Có bảng `EXCEPTIONS` (file, dấu hiệu,
   lý do) cho ngoại lệ chính đáng; hiện rỗng. Phần `#[cfg(test)]` cuối file không bị quét.
-- `cargo clippy -p timbre -p timbre-ui --all-targets -- -D warnings`.
+- `cargo clippy -p timbre -p timbre-ui -p timbre-platform --all-targets -- -D warnings`.
+- `theme.rs`: test tính tương phản WCAG (chữ thường ≥ 4.5:1) cho các cặp chữ/nền chính ở cả hai palette.
 - Unit test logic không-UI: `settings`, `presets` (ghép preset+mic, tên file an toàn, kho preset),
-  `knobs` (thang slider khớp giới hạn DSP), `meters`, `files` (ghi nguyên tử).
+  `knobs` (thang slider khớp giới hạn DSP), `meters`, `files` (ghi nguyên tử), `transfer` (xuất/nhập preset:
+  round-trip, file hỏng, sai format, quá 64 KB, trùng tên).
 
 ## Luồng chính trong `timbre`
 
@@ -116,13 +124,28 @@ Nút chỉ hiện trên Windows (`cfg!(windows)`); macOS giữ ghi chú BlackHol
 Windows chưa kiểm bằng `cargo check -p timbre-platform --target x86_64-pc-windows-msvc` ngay trên Mac được vì
 `aws-lc-sys` (rustls của `ureq`) cần C toolchain Windows; phần `elevate/windows.rs` kiểm riêng với `windows-sys`.
 
+## Giao diện sáng/tối, ngôn ngữ, xuất/nhập preset, bản mới (nhóm 3-4 của v2)
+
+- **Sáng/tối**: `theme.rs` có hai palette cho MỌI token (`colors!` đòi cả hai giá trị), chọn bằng `theme::apply(cx,
+  Scheme)` (biến toàn cục + `Theme::change` của gpui-component). Cài đặt `Theme`: Theo hệ thống (đọc
+  `window.appearance()`, nghe `observe_window_appearance`) / Sáng / Tối; đổi là `cx.notify()` vẽ lại ngay, không
+  khởi động lại. Màu nhấn san hô và xanh Clear Mic ở bản sáng đậm hơn để đủ tương phản.
+- **Xuất/nhập preset** (`transfer.rs`, hàm thuần): file `.timbre.json` = `UserPreset` + `format: "timbre-preset"`,
+  `version: 1`. Hộp thoại là `cx.prompt_for_new_path` / `cx.prompt_for_paths` của GPUI; đọc/ghi chạy ở
+  `background_executor`. Nhập: từ chối > 64 KB, sai format, version mới hơn; `clamped()` + bỏ phần mic; trùng tên
+  thì thêm " (2)"; lỗi từng file là một banner riêng (`TimbreApp::notices`), không chặn file khác.
+- **Bản mới**: `platform::update` (xem bảng crate); app kiểm sau 10 s rồi mỗi 24 h nếu bật "Tự kiểm tra bản mới",
+  có nút "Kiểm tra ngay". Có bản mới → banner (Xem bản mới = `cx.open_url`, Bỏ qua bản này = lưu vào settings).
+  Không tải/cài gì. Xem docs/system-changes.md.
+
 ## Chế độ minh hoạ cho dev
 
 `TIMBRE_DEMO=1` dùng thiết bị và số đo giả (không mở mic, không ghi cài đặt) để chụp màn hình;
-`TIMBRE_TAB=voice|mic|devices|settings` mở thẳng một tab; `TIMBRE_DEMO_STATE=waiting|starting|off` giả lập trạng thái kết nối; `TIMBRE_DEMO_CABLE=missing|downloading|launched|failed|failed-hash|failed-uac`
+`TIMBRE_TAB=voice|mic|devices|settings` mở thẳng một tab; `TIMBRE_LANG=vi|en`, `TIMBRE_THEME=light|dark`, `TIMBRE_DEMO_UPDATE=1` (banner bản mới giả, không gọi mạng), `TIMBRE_DEMO_SCROLL=bottom` (cuộn tab Cài đặt xuống cuối); `scripts/shoot.sh all` chụp cả bộ ảnh vào `docs/screenshots/` (macOS); `TIMBRE_DEMO_STATE=waiting|starting|off` giả lập trạng thái kết nối; `TIMBRE_DEMO_CABLE=missing|downloading|launched|failed|failed-hash|failed-uac`
 (cùng `TIMBRE_DEMO=1`) giả lập nhánh Windows chưa có VB-Cable, không tải thật. Xem `crates/app/src/demo.rs`.
 
 ## Chưa có (so với playbook)
 
-- Bản sáng của palette, locale tiếng Anh, `[workspace.lints]`/`clippy.toml`, CI chụp cửa sổ: chưa làm.
+- `[workspace.lints]`/`clippy.toml`, CI chụp cửa sổ: nhóm 4 làm riêng.
+- Menu khay đã đổi ngôn ngữ live (`Tray::set_labels`) nhưng chưa kiểm trên Windows thật.
 - Đổi thiết bị mặc định của hệ thống khi đang dùng "Mặc định": engine không tự dựng lại (chỉ xử lý thiết bị rớt).

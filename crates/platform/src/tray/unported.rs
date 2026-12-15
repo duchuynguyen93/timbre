@@ -9,6 +9,8 @@ impl Tray {
         Err(TrayError::Unsupported)
     }
 
+    pub fn set_labels(&self, _labels: &TrayLabels) {}
+
     pub fn set_voice_on(&self, _on: bool) {}
 
     pub fn set_favorites(&mut self, _names: &[String]) {}

@@ -1,13 +1,21 @@
 # Thiết kế giao diện Timbre
 
-Hướng: **"phòng thu ban đêm"**. Nền graphite rất tối, bề mặt xếp lớp bằng màu đặc (không dùng opacity cho
+Hướng: **"phòng thu ban đêm"** (palette tối) kèm một palette sáng song song (chọn Theo hệ thống / Sáng / Tối trong
+tab Cài đặt). Nền graphite rất tối, bề mặt xếp lớp bằng màu đặc (không dùng opacity cho
 trạng thái), một màu nhấn cho giọng nói (san hô) và một màu riêng cho Clear Mic (xanh lam nhạt). Số liệu dùng
 font đơn cách. Mọi token nằm ở `crates/ui/src/theme.rs`; tài liệu này mô tả theo VAI TRÒ.
+
+Ảnh bản sáng tiếng Việt: `light-voice.png`, `light-mic.png`, `light-devices.png`, `light-settings.png`; bản tối tiếng Anh: `en-voice.png`, `en-settings.png`; banner bản mới: `update-banner.png`, `update-card.png` (chụp bằng `scripts/shoot.sh all`).
 
 Ảnh chụp: `docs/screenshots/tab-voice.png`, `tab-mic.png`, `tab-devices.png`, `tab-settings.png`, `state-waiting.png` (`TIMBRE_DEMO_STATE=waiting`), `favorites-star.png` (ngôi sao + số thứ tự ở tab Giọng) (chụp bằng `TIMBRE_DEMO=1`); trạng thái cài mic ảo: `cable-missing.png`, `cable-downloading.png`,
 `cable-launched.png`, `cable-failed.png`, `cable-banner.png` (thêm `TIMBRE_DEMO_CABLE=...`).
 
 ## Màu theo vai trò
+
+Bảng dưới là giá trị bản TỐI. Bản sáng nằm cạnh trong `theme.rs` (`colors!`: `tên = tối / sáng`) và theo cùng vai
+trò: nền sáng xám lạnh (`frame` #E8EAEE, `paper` #F2F3F6, thẻ/dialog trắng), chữ #16181D / #4F5560 / #5C626E,
+san hô đậm #B53219 (chữ trắng trên nút), xanh Clear Mic đậm #0A6A93, `ok` #15774A, `warn` #8A5200, `danger`
+#C62828. Mọi cặp chữ/nền chính ≥ 4.5:1 ở cả hai palette (test trong `theme.rs`).
 
 | Vai trò | Giá trị | Dùng cho |
 |---|---|---|
@@ -86,6 +94,6 @@ Dialog chưa có bẫy Tab (Tab quẩn trong dialog) — việc còn lại.
 
 ## Copy
 
-Tiếng Việt, sentence case. "…" chỉ khi lệnh còn hỏi thêm. Lỗi nói chuyện gì xảy ra và làm gì tiếp theo, màu
+Hai ngôn ngữ (Tiếng Việt, English), cùng sentence case. "…" chỉ khi lệnh còn hỏi thêm. Lỗi nói chuyện gì xảy ra và làm gì tiếp theo, màu
 `danger` kèm icon. Xoá preset (không hoàn tác được) thì hỏi trước; chọn preset, bật/tắt thì làm ngay.
 Không có tên người thật trong giao diện hay preset.

@@ -45,6 +45,30 @@ impl MicSettings {
     }
 }
 
+/// Ngôn ngữ giao diện do người dùng chọn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LangPref {
+    Vi,
+    En,
+    /// Theo ngôn ngữ hệ thống (`vi*` → Tiếng Việt, khác → English). Phải đứng cuối cho `serde(other)`.
+    #[default]
+    #[serde(other)]
+    Auto,
+}
+
+/// Chế độ màu giao diện do người dùng chọn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePref {
+    Light,
+    Dark,
+    /// Theo hệ thống. Phải đứng cuối cho `serde(other)`.
+    #[default]
+    #[serde(other)]
+    System,
+}
+
 /// Số preset yêu thích tối đa (ứng với phím 1..9).
 pub const MAX_FAVORITES: usize = 9;
 
@@ -135,6 +159,12 @@ pub struct Settings {
     pub hotkeys: HotkeySettings,
     /// Id preset yêu thích theo thứ tự thêm (tối đa [`MAX_FAVORITES`]).
     pub favorites: Vec<String>,
+    pub language: LangPref,
+    pub theme: ThemePref,
+    /// Tự hỏi GitHub xem có bản mới không (lúc mở app, rồi mỗi 24 giờ).
+    pub auto_update_check: bool,
+    /// Bản đã bấm "Bỏ qua bản này" (không báo lại đúng bản đó).
+    pub skipped_update: Option<String>,
 }
 
 impl Default for Settings {
@@ -156,6 +186,10 @@ impl Default for Settings {
             last_voice_on: false,
             hotkeys: HotkeySettings::default(),
             favorites: Vec::new(),
+            language: LangPref::default(),
+            theme: ThemePref::default(),
+            auto_update_check: true,
+            skipped_update: None,
         }
     }
 }
@@ -312,6 +346,28 @@ mod tests {
         assert!(!s.close_to_exit && !s.tray_hint_shown && !s.auto_voice_on_start);
         assert!(!s.last_voice_on);
         assert!(s.favorites.is_empty());
+        assert_eq!(s.language, LangPref::Auto);
+        assert_eq!(s.theme, ThemePref::System);
+        assert!(s.auto_update_check);
+        assert_eq!(s.skipped_update, None);
+    }
+
+    #[test]
+    fn language_and_theme_roundtrip_and_bad_values_fall_back() {
+        let s = Settings::from_json(r#"{"language": "en", "theme": "light"}"#).unwrap();
+        assert_eq!((s.language, s.theme), (LangPref::En, ThemePref::Light));
+        let json = s.to_json().unwrap();
+        assert!(json.contains("\"language\": \"en\"") && json.contains("\"theme\": \"light\""));
+        // Giá trị lạ (file sửa tay, bản sau) không làm mất cả file cài đặt.
+        let odd = Settings::from_json(
+            r#"{"language": "klingon", "theme": "neon", "monitor_enabled": true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (odd.language, odd.theme),
+            (LangPref::Auto, ThemePref::System)
+        );
+        assert!(odd.monitor_enabled);
     }
 
     #[test]

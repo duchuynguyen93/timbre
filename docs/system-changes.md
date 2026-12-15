@@ -3,13 +3,14 @@
 Mặc định: **không đổi gì ở hệ thống.** Timbre không cài driver, không sửa registry, không đổi thiết bị âm thanh
 mặc định của Windows, không cần quyền quản trị. Hai việc chỉ xảy ra khi bạn chủ động: nút "Cài mic ảo
 (VB-Cable)" (xem mục Mic ảo) và tuỳ chọn "Khởi động cùng Windows", **tắt sẵn** (xem mục Chạy nền). Khi đang
-chạy, Timbre có icon ở khay hệ thống và đăng ký phím tắt toàn cục (xem mục Chạy nền).
+chạy, Timbre có icon ở khay hệ thống và đăng ký phím tắt toàn cục (xem mục Chạy nền). Một việc **bật sẵn**: hỏi
+GitHub xem có bản mới không (xem mục Kiểm tra bản mới; tắt được trong tab Cài đặt).
 
 ## Timbre ghi ở đâu
 
 | Nơi | Nội dung |
 |---|---|
-| `%APPDATA%\Timbre\settings.json` | thiết bị đã chọn (theo tên), chế độ độ trễ, preset đang chọn, thông số giọng, cài đặt mic (gain, lọc ồn, Clear Mic), kích thước cửa sổ, phím tắt, danh sách preset yêu thích, tuỳ chọn chạy nền (đóng cửa sổ là thoát, tự bật đổi giọng, đã báo về khay chưa, lần trước bật hay tắt) |
+| `%APPDATA%\Timbre\settings.json` | ngôn ngữ và chế độ màu giao diện, tuỳ chọn kiểm tra bản mới (+ bản đã bỏ qua), thiết bị đã chọn (theo tên), chế độ độ trễ, preset đang chọn, thông số giọng, cài đặt mic (gain, lọc ồn, Clear Mic), kích thước cửa sổ, phím tắt, danh sách preset yêu thích, tuỳ chọn chạy nền (đóng cửa sổ là thoát, tự bật đổi giọng, đã báo về khay chưa, lần trước bật hay tắt) |
 | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Timbre.lnk` | chỉ có khi bạn bật "Khởi động cùng Windows": shortcut trỏ tới `Timbre.exe --background` |
 | `%APPDATA%\Timbre\presets\*.json` | preset của riêng bạn (mỗi preset một file) |
 | `%LOCALAPPDATA%\Timbre\timbre.log` | log chẩn đoán (tự cắt khi quá 1 MB) |
@@ -58,10 +59,30 @@ tay được bất cứ lúc nào (sau khi gỡ driver nếu bạn còn cần b�
 - **Tự nối lại**: khi mic/tai nghe bị rút lúc đang BẬT, Timbre dò danh sách thiết bị mỗi 2 giây (chỉ liệt kê thiết
   bị, không mở mic) và tự dựng lại khi thiết bị đã chọn có mặt trở lại.
 
+## Kiểm tra bản mới (gọi GitHub)
+
+Tuỳ chọn **"Tự kiểm tra bản mới"** (tab Cài đặt, **bật sẵn**, tắt được) cho Timbre hỏi GitHub xem có bản phát hành
+mới không: sau khoảng 10 giây kể từ lúc mở app, rồi mỗi 24 giờ khi app còn chạy; nút **"Kiểm tra ngay"** hỏi một
+lần theo yêu cầu (kể cả khi tuỳ chọn tắt).
+
+- Một yêu cầu `GET https://api.github.com/repos/duchuynguyen93/timbre/releases/latest`, header `User-Agent:
+  Timbre/<phiên bản>`, chờ tối đa 10 giây. Không gửi gì ngoài phiên bản Timbre trong User-Agent; không có định danh,
+  cookie hay dữ liệu giọng nói. (GitHub vẫn thấy địa chỉ IP như mọi yêu cầu web.)
+- Có bản mới hơn (so x.y.z, bỏ bản nháp và tiền phát hành) thì hiện banner **"Có Timbre <phiên bản>"** với nút
+  "Xem bản mới" (mở trang release bằng trình duyệt) và "Bỏ qua bản này" (nhớ trong `settings.json`). **Timbre
+  không tự tải, không tự cài.** Chưa có release nào (GitHub trả 404) coi như không có bản mới.
+- Tắt tuỳ chọn thì Timbre không tự kết nối mạng như trước.
+
+## Xuất/nhập preset
+
+"Xuất…" ghi preset đang chọn của bạn ra file `.timbre.json` ở nơi bạn chọn qua hộp thoại lưu file; "Nhập preset…"
+đọc các file bạn chọn (từ chối file lớn hơn 64 KB hoặc sai định dạng) và ghi vào `%APPDATA%\Timbre\presets\`. Chỉ
+đọc/ghi đúng các file bạn chọn.
+
 ## Quyền
 
 - **Micro**: cần khi bật "Đổi giọng". Windows có thể hỏi/chặn ở Cài đặt > Quyền riêng tư > Micro.
-- **Mạng**: Timbre không tự kết nối mạng. Chỉ nút "Cài mic ảo (VB-Cable)" mới tải (một file từ
+- **Mạng**: Timbre chỉ tự kết nối mạng khi tuỳ chọn "Tự kiểm tra bản mới" bật (xem mục trên; tắt được). Ngoài ra chỉ nút "Cài mic ảo (VB-Cable)" mới tải (một file từ
   `download.vb-audio.com`); nút "Mở trang tải VB-Cable" chỉ mở trình duyệt tới https://vb-audio.com/Cable/.
 - **Quyền quản trị**: chỉ cho bộ cài của VB-Audio, qua hộp UAC của Windows, khi bạn bấm cài. Timbre tự nó vẫn
   chạy quyền thường.

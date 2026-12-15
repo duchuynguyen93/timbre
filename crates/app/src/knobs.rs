@@ -179,7 +179,7 @@ impl Knob {
     /// Giá trị kèm đơn vị để hiện cạnh nhãn.
     pub fn format(self, v: f32) -> String {
         match self.unit() {
-            Unit::Semitone => format!("{v:+.1} {}", texts::UNIT_SEMITONE),
+            Unit::Semitone => format!("{v:+.1} {}", texts::unit_semitone()),
             Unit::Percent => format!("{:.0}%", v * 100.0),
             Unit::Db => format!("{v:+.1} dB"),
             Unit::Hz => format!("{v:.0} Hz"),

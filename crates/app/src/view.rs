@@ -14,7 +14,7 @@ use timbre_ui::{
     Segmented, TextField, icon,
 };
 
-use crate::app::{DialogState, Tab, TimbreApp};
+use crate::app::{DialogState, NoticeKind, Tab, TimbreApp};
 use crate::link::Phase;
 use crate::texts;
 
@@ -53,9 +53,9 @@ impl TimbreApp {
         let power = Button::new(
             "power",
             match phase {
-                Phase::Off => texts::VOICE_OFF,
-                Phase::Starting => texts::VOICE_STARTING,
-                Phase::Running | Phase::Waiting => texts::VOICE_ON,
+                Phase::Off => texts::t().voice_off,
+                Phase::Starting => texts::t().voice_starting,
+                Phase::Running | Phase::Waiting => texts::t().voice_on,
             },
         )
         .kind(if phase == Phase::Off {
@@ -69,7 +69,7 @@ impl TimbreApp {
             let e = e.clone();
             move |_, _, app| e.update(app, |this, cx| this.toggle_engine(cx))
         });
-        let ab = Button::new("ab", texts::AB_LABEL)
+        let ab = Button::new("ab", texts::t().ab_label)
             .kind(if self.bypass {
                 ButtonKind::Clear
             } else {
@@ -88,10 +88,10 @@ impl TimbreApp {
             });
         let latency = match &self.stats {
             Some(s) => Chip::new(ChipKind::Neutral, texts::latency_chip(s.est_latency_ms)).mono(),
-            None => Chip::new(ChipKind::Neutral, texts::LATENCY_OFF).mono(),
+            None => Chip::new(ChipKind::Neutral, texts::t().latency_off).mono(),
         };
         let waiting =
-            (phase == Phase::Waiting).then(|| Chip::new(ChipKind::Warn, texts::CHIP_WAITING));
+            (phase == Phase::Waiting).then(|| Chip::new(ChipKind::Warn, texts::t().chip_waiting));
         let xruns = self
             .stats
             .as_ref()
@@ -127,13 +127,13 @@ impl TimbreApp {
                     .flex_col()
                     .gap(theme::S4)
                     .child(Meter::new(
-                        texts::METER_IN,
+                        texts::t().meter_in,
                         self.meter_in.level_db,
                         self.meter_in.hold_db,
                         px(METER_TRACK_W),
                     ))
                     .child(Meter::new(
-                        texts::METER_OUT,
+                        texts::t().meter_out,
                         self.meter_out.level_db,
                         self.meter_out.hold_db,
                         px(METER_TRACK_W),
@@ -144,10 +144,10 @@ impl TimbreApp {
     fn tab_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let e = cx.entity();
         let labels = vec![
-            texts::TAB_VOICE.into(),
-            texts::TAB_MIC.into(),
-            texts::TAB_DEVICES.into(),
-            texts::TAB_SETTINGS.into(),
+            texts::t().tab_voice.into(),
+            texts::t().tab_mic.into(),
+            texts::t().tab_devices.into(),
+            texts::t().tab_settings.into(),
         ];
         let selected = Tab::ALL.iter().position(|t| *t == self.tab).unwrap_or(0);
         div().px(theme::S24).py(theme::S16).flex().flex_row().child(
@@ -159,14 +159,50 @@ impl TimbreApp {
         )
     }
 
-    fn notice_banner(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let n = self.notice.as_ref()?;
-        let e = cx.entity();
-        Some(div().px(theme::S24).pt(theme::S12).child(
-            Banner::new(BannerKind::Danger, n.text.clone()).dismiss(move |_, _, app| {
-                e.update(app, |this, cx| this.dismiss_notice(cx));
-            }),
-        ))
+    fn notice_banners(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if self.notices.is_empty() {
+            return None;
+        }
+        let banners = self.notices.iter().enumerate().map(|(i, n)| {
+            let e = cx.entity();
+            let kind = match n.kind {
+                NoticeKind::Error => BannerKind::Danger,
+                NoticeKind::Info => BannerKind::Info,
+            };
+            div()
+                .id(("notice", i))
+                .child(Banner::new(kind, n.text.clone()).dismiss(move |_, _, app| {
+                    e.update(app, |this, cx| this.dismiss_notice(i, cx));
+                }))
+        });
+        Some(
+            div()
+                .px(theme::S24)
+                .pt(theme::S12)
+                .flex()
+                .flex_col()
+                .gap(theme::S8)
+                .children(banners),
+        )
+    }
+
+    fn update_banner(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let release = self.update.as_ref()?;
+        let (open, skip, close) = (cx.entity(), cx.entity(), cx.entity());
+        Some(
+            div().px(theme::S24).pt(theme::S12).child(
+                Banner::new(BannerKind::Clear, texts::update_banner(&release.version))
+                    .action(texts::t().btn_view_update, move |_, _, app| {
+                        open.update(app, |this, cx| this.open_update_page(cx));
+                    })
+                    .action2(texts::t().btn_skip_update, move |_, _, app| {
+                        skip.update(app, |this, cx| this.skip_update(cx));
+                    })
+                    .dismiss(move |_, _, app| {
+                        close.update(app, |this, cx| this.dismiss_update(cx));
+                    }),
+            ),
+        )
     }
 
     fn cable_banner(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
@@ -176,8 +212,8 @@ impl TimbreApp {
         let (go, close) = (cx.entity(), cx.entity());
         Some(
             div().px(theme::S24).pt(theme::S12).child(
-                Banner::new(BannerKind::Warn, texts::BANNER_NO_CABLE)
-                    .action(texts::BANNER_NO_CABLE_ACTION, move |_, _, app| {
+                Banner::new(BannerKind::Warn, texts::t().banner_no_cable)
+                    .action(texts::t().banner_no_cable_action, move |_, _, app| {
                         go.update(app, |this, cx| this.set_tab(Tab::Devices, cx));
                     })
                     .dismiss(move |_, _, app| {
@@ -204,15 +240,19 @@ impl TimbreApp {
                 };
                 Some(
                     Dialog::new(
-                        texts::DLG_SAVE_TITLE,
+                        texts::t().dlg_save_title,
                         DialogButtons::new(
-                            texts::DLG_CANCEL,
-                            texts::DLG_SAVE_ACTION,
+                            texts::t().dlg_cancel,
+                            texts::t().dlg_save_action,
                             cancel,
                             action,
                         ),
                     )
-                    .child(div().text_role(Role::Caption).child(texts::DLG_SAVE_BODY))
+                    .child(
+                        div()
+                            .text_role(Role::Caption)
+                            .child(texts::t().dlg_save_body),
+                    )
                     .child(TextField::new(input))
                     .children(error.then(|| {
                         div()
@@ -231,10 +271,10 @@ impl TimbreApp {
                 };
                 Some(
                     Dialog::new(
-                        texts::DLG_RENAME_TITLE,
+                        texts::t().dlg_rename_title,
                         DialogButtons::new(
-                            texts::DLG_CANCEL,
-                            texts::DLG_RENAME_ACTION,
+                            texts::t().dlg_cancel,
+                            texts::t().dlg_rename_action,
                             cancel,
                             action,
                         ),
@@ -257,16 +297,16 @@ impl TimbreApp {
                 };
                 Some(
                     Dialog::new(
-                        texts::DLG_TRAY_TITLE,
+                        texts::t().dlg_tray_title,
                         DialogButtons::new(
-                            texts::DLG_TRAY_STAY,
-                            texts::DLG_TRAY_ACTION,
+                            texts::t().dlg_tray_stay,
+                            texts::t().dlg_tray_action,
                             cancel,
                             action,
                         ),
                     )
                     .focus(&self.dialog_focus)
-                    .child(div().text_role(Role::Body).child(texts::DLG_TRAY_BODY)),
+                    .child(div().text_role(Role::Body).child(texts::t().dlg_tray_body)),
                 )
             }
             DialogState::ConfirmDelete { name, .. } => {
@@ -278,10 +318,10 @@ impl TimbreApp {
                 };
                 Some(
                     Dialog::new(
-                        texts::DLG_DELETE_TITLE,
+                        texts::t().dlg_delete_title,
                         DialogButtons::new(
-                            texts::DLG_CANCEL,
-                            texts::DLG_DELETE_ACTION,
+                            texts::t().dlg_cancel,
+                            texts::t().dlg_delete_action,
                             cancel,
                             action,
                         )
@@ -324,7 +364,8 @@ impl Render for TimbreApp {
             .text_color(theme::text())
             .child(self.title_bar())
             .child(self.top_bar(cx))
-            .children(self.notice_banner(cx))
+            .children(self.notice_banners(cx))
+            .children(self.update_banner(cx))
             .children(self.cable_banner(cx))
             .child(self.tab_bar(cx))
             .child(div().flex_1().min_h_0().flex().flex_col().child(body))

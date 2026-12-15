@@ -11,9 +11,11 @@ const ID_QUIT: &str = "quit";
 const ID_FAV_PREFIX: &str = "fav-";
 
 pub struct Tray {
-    _icon: TrayIcon,
+    icon: TrayIcon,
     voice: CheckMenuItem,
     favorites: Submenu,
+    open: MenuItem,
+    quit: MenuItem,
     /// Mục mờ "chưa có yêu thích", chỉ nằm trong submenu khi danh sách rỗng.
     empty_hint: MenuItem,
     fav_items: Vec<MenuItem>,
@@ -79,12 +81,24 @@ impl Tray {
             .build()
             .map_err(|e| TrayError::Create(e.to_string()))?;
         Ok(Self {
-            _icon: icon,
+            icon,
             voice,
             favorites,
+            open,
+            quit,
             empty_hint,
             fav_items: Vec::new(),
         })
+    }
+
+    /// Đổi chữ của menu và tooltip (đổi ngôn ngữ khi app đang chạy).
+    pub fn set_labels(&self, labels: &TrayLabels) {
+        self.voice.set_text(&labels.voice_toggle);
+        self.favorites.set_text(&labels.favorites);
+        self.empty_hint.set_text(&labels.no_favorites);
+        self.open.set_text(&labels.open);
+        self.quit.set_text(&labels.quit);
+        let _ = self.icon.set_tooltip(Some(&labels.tooltip));
     }
 
     /// Đồng bộ dấu tick "Đổi giọng" (bấm vào mục này tự đảo tick, app đặt lại theo trạng thái thật).

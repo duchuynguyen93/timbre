@@ -32,6 +32,7 @@ icons!(
     "sliders-horizontal",
     "trash-2",
     "triangle-alert",
+    "upload",
     "x",
 );
 

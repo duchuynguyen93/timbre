@@ -7,6 +7,7 @@ use timbre_engine::{DeviceInfo, EngineStats};
 use crate::app::TimbreApp;
 use crate::cable_install::{CableFail, CableUi};
 use crate::link::Phase;
+use crate::settings::{LangPref, ThemePref};
 
 pub fn enabled() -> bool {
     std::env::var_os("TIMBRE_DEMO").is_some()
@@ -19,6 +20,24 @@ pub fn phase() -> Phase {
         Ok("starting") => Phase::Starting,
         Ok("off") => Phase::Off,
         _ => Phase::Running,
+    }
+}
+
+/// `TIMBRE_DEMO_UPDATE=1` (cùng `TIMBRE_DEMO=1`): hiện banner "Có Timbre ..." không gọi mạng.
+pub fn update_banner() -> bool {
+    enabled() && std::env::var_os("TIMBRE_DEMO_UPDATE").is_some()
+}
+
+/// `TIMBRE_DEMO_SCROLL=bottom`: cuộn tab Cài đặt xuống cuối (để chụp thẻ "Cập nhật").
+pub fn scroll_to_bottom() -> bool {
+    std::env::var("TIMBRE_DEMO_SCROLL").as_deref() == Ok("bottom")
+}
+
+/// Bản giả cho banner minh hoạ.
+pub fn release() -> timbre_platform::update::Release {
+    timbre_platform::update::Release {
+        version: "0.2.0".to_owned(),
+        url: timbre_platform::update::RELEASES_PAGE.to_owned(),
     }
 }
 
@@ -90,6 +109,17 @@ pub fn stats() -> EngineStats {
 
 /// Đặt trạng thái minh hoạ trước khi dựng slider.
 pub fn apply_settings(app: &mut TimbreApp) {
+    // `TIMBRE_LANG=vi|en`, `TIMBRE_THEME=light|dark` để chụp màn hình từng biến thể.
+    match std::env::var("TIMBRE_LANG").as_deref() {
+        Ok("vi") => app.settings.language = LangPref::Vi,
+        Ok("en") => app.settings.language = LangPref::En,
+        _ => {}
+    }
+    match std::env::var("TIMBRE_THEME").as_deref() {
+        Ok("light") => app.settings.theme = ThemePref::Light,
+        Ok("dark") => app.settings.theme = ThemePref::Dark,
+        _ => {}
+    }
     app.settings.preset_id = "female".to_owned();
     app.voice = ChainParams {
         breath: 0.2,

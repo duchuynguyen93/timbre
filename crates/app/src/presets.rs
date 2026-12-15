@@ -83,6 +83,7 @@ pub fn clean_name(name: &str) -> Option<String> {
 }
 
 /// Kho preset người dùng: mỗi preset một file JSON.
+#[derive(Clone)]
 pub struct UserStore {
     dir: PathBuf,
 }
