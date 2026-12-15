@@ -11,6 +11,7 @@ use timbre_dsp::{Preset, PresetGroup};
 use timbre_engine::EngineError;
 
 use crate::settings::LangPref;
+use crate::soundboard::DecodeError;
 
 pub const APP_NAME: &str = "Timbre";
 pub const WINDOW_TITLE: &str = "Timbre";
@@ -90,9 +91,9 @@ pub fn t() -> &'static Texts {
 }
 
 impl Texts {
-    /// Bốn ý "vì sao mic Bluetooth nghe nghẹn".
-    pub fn why_bullets(&self) -> [&'static str; 4] {
-        [self.why_1, self.why_2, self.why_3, self.why_4]
+    /// Ba nguyên nhân "vì sao mic không dây nghe nghẹn".
+    pub fn why_bullets(&self) -> [&'static str; 3] {
+        [self.why_1, self.why_2, self.why_3]
     }
 
     /// Ba bước cài VB-Cable bằng tay.
@@ -109,7 +110,7 @@ strings! {
     meter_out: "Ra", "Out";
     latency_off: "Độ trễ: —", "Latency: —";
     tab_voice: "Giọng", "Voice";
-    tab_mic: "Mic không dây", "Wireless mic";
+    tab_mic: "Làm rõ mic", "Mic clarity";
     tab_devices: "Thiết bị", "Devices";
     group_basic: "Cơ bản", "Basic";
     group_style: "Phong cách", "Styles";
@@ -151,8 +152,8 @@ strings! {
     clear_switch_hint: "Làm rõ giọng của mic băng hẹp", "Clarifies the voice from narrow-band mics";
     source_label: "Nguồn băng thông", "Bandwidth source";
     source_auto: "Tự động", "Automatic";
-    source_narrow: "Bluetooth 8 kHz", "Bluetooth 8 kHz";
-    source_wide: "Bluetooth 16 kHz", "Bluetooth 16 kHz";
+    source_narrow: "Băng hẹp 8 kHz", "Narrow 8 kHz";
+    source_wide: "Băng hẹp 16 kHz", "Narrow 16 kHz";
     source_full: "Băng rộng", "Full band";
     card_denoise: "Lọc ồn & gain", "Noise reduction & gain";
     denoise_switch: "Lọc ồn", "Noise reduction";
@@ -167,9 +168,8 @@ strings! {
     calibrate_failed: "Chưa nghe đủ tiếng nói, thử lại và nói liên tục.", "Not enough speech heard. Try again and keep talking.";
     calibrate_done: "Đã hiệu chỉnh. Gain từng băng (dB):", "Calibrated. Gain per band (dB):";
     calibrate_reset_done: "Chưa hiệu chỉnh (các băng ở 0 dB).", "Not calibrated (all bands at 0 dB).";
-    banner_suggest_clear: "Mic này đang ở chế độ Bluetooth Hands-Free nên nghe nghẹn. Bật Clear Mic để rõ hơn.", "This mic is in Bluetooth Hands-Free mode, so it sounds muffled. Turn on Clear Mic for a clearer voice.";
     banner_suggest_action: "Bật Clear Mic", "Turn on Clear Mic";
-    why_title: "Vì sao mic Bluetooth nghe nghẹn?", "Why does a Bluetooth mic sound muffled?";
+    why_title: "Vì sao mic không dây nghe nghẹn?", "Why does a wireless mic sound muffled?";
     card_input: "Mic", "Mic";
     card_output_dev: "Đầu ra mic ảo", "Virtual mic output";
     card_monitor: "Nghe lại", "Monitoring";
@@ -237,10 +237,9 @@ strings! {
     hotkey_needs_digit: "Giữ phím bổ trợ rồi bấm một số từ 1 đến 9.", "Hold the modifier keys, then press a number from 1 to 9.";
     hotkey_in_use: "Tổ hợp này đang bị chương trình khác dùng. Chọn tổ hợp khác.", "This combination is used by another program. Pick a different one.";
     hotkey_unsupported: "Hệ điều hành này chưa hỗ trợ phím tắt toàn cục.", "This operating system doesn't support global hotkeys yet.";
-    why_1: "Khi bật mic, tai nghe Bluetooth chuyển sang chế độ Hands-Free (HFP): mic chỉ còn 8 hoặc 16 kHz, mất dải trên 4 kHz nên phụ âm s, x, ch, th bị mờ và giọng nghe như nghẹt mũi.", "When the mic is on, Bluetooth headphones switch to Hands-Free (HFP) mode: the mic drops to 8 or 16 kHz, losing everything above 4 kHz, so consonants like s, sh, ch and th blur and the voice sounds stuffy.";
-    why_2: "Tai nghe dùng dongle 2.4 GHz riêng (như Corsair HS80) không đi qua HFP nên không bị.", "Headphones with their own 2.4 GHz dongle (like the Corsair HS80) don't go through HFP, so they don't have this problem.";
-    why_3: "Phần mềm không khôi phục được thông tin đã mất. Clear Mic chỉ làm rõ hơn hẳn: bớt âm mũi và âm đục, tổng hợp lại dải cao, lọc ồn. Dùng nút A/B để tự nghe khác biệt.", "Software can't recover information that's already lost. Clear Mic only makes it clearly better: less nasal and muddy tone, re-synthesized highs, noise reduction. Use the A/B button to hear the difference yourself.";
-    why_4: "Mẹo: tai nghe LE Audio (LC3) trên Windows 11 có băng rộng hơn; hoặc dùng mic khác (laptop, webcam) để tai nghe giữ chất lượng nghe.", "Tip: LE Audio (LC3) headphones on Windows 11 have a wider band; or use another mic (laptop, webcam) so the headphones keep their listening quality.";
+    why_1: "Mic bị nén băng hẹp. Bluetooth ở chế độ gọi (HFP) chỉ truyền mic 8 hoặc 16 kHz, và nhiều tai nghe 2.4 GHz cũng chỉ truyền mic 16 kHz: mất dải trên 4–8 kHz nên phụ âm s, x, ch bị mờ. Tai nghe như Corsair HS80 không bị vì mic 96 kHz qua Slipstream. Cách kiểm: Windows Sound > Recording > Properties > Advanced > Default Format.", "The mic is squeezed into a narrow band. Bluetooth in call mode (HFP) only carries the mic at 8 or 16 kHz, and many 2.4 GHz headsets also send the mic at just 16 kHz: everything above 4–8 kHz is lost, so s, sh and ch blur. Headsets like the Corsair HS80 are fine because their mic runs at 96 kHz over Slipstream. How to check: Windows Sound > Recording > Properties > Advanced > Default Format.";
+    why_2: "Nhiều lớp lọc ồn chồng nhau: phần mềm của hãng tai nghe, Krisp/khử vọng của Discord và Audio enhancements của Windows làm giọng như nói dưới nước. Hãy tắt bớt và chỉ dùng bộ lọc ồn “Tốt” của Timbre.", "Several noise filters stacked on top of each other: the headset maker's software, Discord's Krisp/echo cancellation and Windows Audio enhancements make you sound underwater. Turn the extras off and use only Timbre's “Good” noise filter.";
+    why_3: "Vị trí mic: đặt ngang khoé miệng, cách khoảng 2–3 đốt ngón tay.", "Mic position: level with the corner of your mouth, about 2–3 finger widths away.";
     cable_step_1: "1. Tải VB-Cable từ trang chủ, giải nén và chạy VBCABLE_Setup_x64.exe bằng quyền quản trị.", "1. Download VB-Cable from its home page, extract it and run VBCABLE_Setup_x64.exe as administrator.";
     cable_step_2: "2. Khởi động lại máy, rồi bấm “Làm mới danh sách” ở đây.", "2. Restart your PC, then click “Refresh list” here.";
     cable_step_3: "3. Trong Discord/Zalo/game chọn micro là CABLE Output; đầu ra của Timbre là CABLE Input.", "3. In Discord/Zalo/games choose CABLE Output as the microphone; Timbre's output is CABLE Input.";
@@ -262,6 +261,43 @@ strings! {
     update_failed: "Không kiểm tra được bản mới. Kiểm tra kết nối mạng rồi thử lại.", "Couldn't check for updates. Check your network connection and try again.";
     btn_view_update: "Xem bản mới", "View release";
     btn_skip_update: "Bỏ qua bản này", "Skip this version";
+    tab_soundboard: "Soundboard", "Soundboard";
+    denoise_engine_label: "Bộ lọc ồn", "Noise filter";
+    denoise_light: "Nhẹ (RNNoise, +20 ms)", "Light (RNNoise, +20 ms)";
+    denoise_strong: "Tốt (AI DeepFilterNet, +45 ms)", "Good (AI DeepFilterNet, +45 ms)";
+    denoise_engine_hint: "Đổi bộ lọc sẽ dựng lại đổi giọng trong giây lát; Tốt cần máy khỏe hơn.", "Switching rebuilds the voice chain for a moment; Good needs a stronger PC.";
+    denoise_overload: "Máy hơi yếu cho bộ lọc Tốt, nên dùng Nhẹ", "This PC struggles with the Good filter, use Light";
+    rec_title: "Nghe thử giọng đã đổi", "Hear your changed voice";
+    rec_btn: "Thu thử 5 giây", "Test record 5 s";
+    rec_needs_engine: "Bật Đổi giọng ở trên rồi mới thu thử được.", "Turn the voice changer on above to record a test.";
+    rec_recording: "Đang thu… hãy nói vài câu", "Recording… say a few sentences";
+    rec_hear_original: "Nghe gốc", "Hear original";
+    rec_hear_changed: "Nghe đã đổi", "Hear changed";
+    rec_stop: "Dừng nghe", "Stop";
+    rec_again: "Thu lại", "Record again";
+    rec_done_hint: "Phát ra tai nghe/loa của bạn, không đi vào mic ảo.", "Plays to your headphones/speakers, never into the virtual mic.";
+    sb_intro: "Clip chạy sau bộ đổi giọng nên không bị đổi giọng; vào cả mic ảo. Chỉ phát khi Đổi giọng đang BẬT.", "Clips play after the voice changer, so they are not altered, and go into the virtual mic. They only play while the voice changer is ON.";
+    sb_add: "Thêm clip…", "Add clips…";
+    sb_stop_all: "Dừng tất cả", "Stop all";
+    sb_stop_all_hotkey: "Phím tắt dừng tất cả", "Stop-all hotkey";
+    sb_to_headphones: "Phát cả vào tai nghe của tôi", "Also play to my headphones";
+    sb_to_headphones_hint: "Khi “Nghe lại giọng đã đổi” ở tab Thiết bị đã bật thì bạn nghe clip sẵn rồi.", "If “Hear the changed voice” on the Devices tab is on, you already hear the clips.";
+    sb_empty: "Chưa có clip. Bấm “Thêm clip…” (wav, mp3, ogg, flac; tối đa 30 giây mỗi clip, 32 clip).", "No clips yet. Click “Add clips…” (wav, mp3, ogg, flac; up to 30 s each, 32 clips).";
+    sb_play: "Phát", "Play";
+    sb_stop: "Dừng", "Stop";
+    sb_play_tip: "Bật Đổi giọng để phát clip vào mic ảo.", "Turn the voice changer on to play clips into the virtual mic.";
+    sb_volume: "Âm lượng", "Volume";
+    sb_hotkey: "Phím tắt", "Hotkey";
+    sb_loading: "Đang giải mã…", "Decoding…";
+    sb_remove: "Gỡ", "Remove";
+    sb_rename: "Đổi tên", "Rename";
+    sb_rename_title: "Đổi tên clip", "Rename clip";
+    sb_err_not_found: "Không tìm thấy file", "File not found";
+    sb_err_unreadable: "Không đọc được file", "Can't read the file";
+    sb_err_unsupported: "Định dạng không hỗ trợ hoặc file hỏng", "Unsupported format or damaged file";
+    sb_err_empty: "File không có âm thanh", "The file has no audio";
+    sb_err_too_long: "Clip dài quá 30 giây", "Clip is longer than 30 s";
+    sb_full: "Đã đủ 32 clip. Gỡ bớt rồi thêm tiếp.", "You already have 32 clips. Remove some to add more.";
 }
 
 pub fn latency_chip(ms: f32) -> String {
@@ -269,6 +305,54 @@ pub fn latency_chip(ms: f32) -> String {
         Lang::Vi => format!("Độ trễ ~{ms:.0} ms"),
         Lang::En => format!("Latency ~{ms:.0} ms"),
     }
+}
+
+/// "Còn 3 s" khi đang thu thử.
+pub fn rec_countdown(left_secs: u32) -> String {
+    match lang() {
+        Lang::Vi => format!("Còn {left_secs} giây"),
+        Lang::En => format!("{left_secs} s left"),
+    }
+}
+
+pub fn rec_play_failed(e: &EngineError) -> String {
+    match lang() {
+        Lang::Vi => format!("Không phát được ra tai nghe/loa: {}", engine_error(e)),
+        Lang::En => format!(
+            "Couldn't play to your headphones/speakers: {}",
+            engine_error(e)
+        ),
+    }
+}
+
+pub fn sb_error(e: DecodeError) -> &'static str {
+    let t = t();
+    match e {
+        DecodeError::NotFound => t.sb_err_not_found,
+        DecodeError::Unreadable => t.sb_err_unreadable,
+        DecodeError::Unsupported => t.sb_err_unsupported,
+        DecodeError::Empty => t.sb_err_empty,
+        DecodeError::TooLong => t.sb_err_too_long,
+    }
+}
+
+/// Báo riêng từng file thêm lỗi.
+pub fn sb_add_failed(file: &str, e: DecodeError) -> String {
+    match lang() {
+        Lang::Vi => format!("Không thêm được “{file}”: {}.", sb_error(e)),
+        Lang::En => format!("Couldn't add “{file}”: {}.", sb_error(e)),
+    }
+}
+
+pub fn sb_bad_extension(file: &str) -> String {
+    match lang() {
+        Lang::Vi => format!("“{file}” không phải wav, mp3, ogg hay flac."),
+        Lang::En => format!("“{file}” is not a wav, mp3, ogg or flac file."),
+    }
+}
+
+pub fn sb_seconds(secs: f32) -> String {
+    format!("{secs:.1} s")
 }
 
 pub fn xrun_chip(n: u64) -> String {
@@ -330,10 +414,23 @@ pub fn preset_io_error(e: &std::io::Error) -> String {
     }
 }
 
-pub fn bluetooth_card_line(khz: f32) -> String {
+/// Nhãn băng hẹp trên thẻ mic; `bluetooth` chỉ khi tên thiết bị thật sự là Hands-Free.
+pub fn narrowband_card_line(khz: f32, bluetooth: bool) -> String {
+    let tag = if bluetooth { " (Bluetooth)" } else { "" };
     match lang() {
-        Lang::Vi => format!("Bluetooth Hands-Free — băng thông ~{khz:.0} kHz"),
-        Lang::En => format!("Bluetooth Hands-Free — bandwidth ~{khz:.0} kHz"),
+        Lang::Vi => format!("Mic băng hẹp{tag} — băng thông ~{khz:.0} kHz"),
+        Lang::En => format!("Narrowband mic{tag} — ~{khz:.0} kHz bandwidth"),
+    }
+}
+
+pub fn banner_narrowband(khz: f32) -> String {
+    match lang() {
+        Lang::Vi => {
+            format!("Mic này chỉ truyền tới ~{khz:.0} kHz nên nghe nghẹn. Bật Clear Mic để rõ hơn.")
+        }
+        Lang::En => format!(
+            "This mic only carries up to ~{khz:.0} kHz, so it sounds muffled. Turn on Clear Mic for a clearer voice."
+        ),
     }
 }
 

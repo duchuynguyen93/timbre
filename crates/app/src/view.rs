@@ -3,6 +3,7 @@
 mod devices;
 mod mic;
 mod settings;
+mod soundboard;
 mod voice;
 
 use gpui_kit::component::TitleBar;
@@ -146,6 +147,7 @@ impl TimbreApp {
         let labels = vec![
             texts::t().tab_voice.into(),
             texts::t().tab_mic.into(),
+            texts::t().tab_soundboard.into(),
             texts::t().tab_devices.into(),
             texts::t().tab_settings.into(),
         ];
@@ -288,6 +290,32 @@ impl TimbreApp {
                     })),
                 )
             }
+            DialogState::RenameClip { input, error, .. } => {
+                let action = {
+                    let e = e.clone();
+                    move |_: &mut Window, app: &mut App| {
+                        e.update(app, |this, cx| this.confirm_rename_clip(cx));
+                    }
+                };
+                Some(
+                    Dialog::new(
+                        texts::t().sb_rename_title,
+                        DialogButtons::new(
+                            texts::t().dlg_cancel,
+                            texts::t().dlg_rename_action,
+                            cancel,
+                            action,
+                        ),
+                    )
+                    .child(TextField::new(input))
+                    .children(error.then(|| {
+                        div()
+                            .text_role(Role::Caption)
+                            .text_color(theme::danger())
+                            .child(texts::untitled_preset_error())
+                    })),
+                )
+            }
             DialogState::TrayHint => {
                 let action = {
                     let e = e.clone();
@@ -344,6 +372,7 @@ impl Render for TimbreApp {
         let body = match self.tab {
             Tab::Voice => self.voice_page(cx).into_any_element(),
             Tab::Mic => self.mic_page(cx).into_any_element(),
+            Tab::Soundboard => self.soundboard_page(cx).into_any_element(),
             Tab::Devices => self.devices_page(cx).into_any_element(),
             Tab::Settings => self.settings_page(cx).into_any_element(),
         };

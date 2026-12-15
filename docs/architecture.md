@@ -12,7 +12,7 @@ Cách tổ chức học theo playbook Arke (chỉ học cách tổ chức, khôn
 | `crates/engine` | `timbre-engine` | cpal: mic → `Processor` → cable (+ nghe lại); ring buffer, bù lệch đồng hồ, đo mức | — (qua trait `Processor`) | không |
 | `crates/platform` | `timbre-platform` | Mọi lời gọi hệ điều hành/mạng: tải + kiểm SHA-256 + giải nén gói VB-Cable (`cable`), mở bộ cài với UAC (`elevate`), khay hệ thống (`tray`, crate `tray-icon`), phím tắt toàn cục (`hotkey`, crate `global-hotkey`; kiểu `Chord` parse/format thuần), shortcut khởi động cùng Windows (`autostart`), một phiên duy nhất (`instance`), ẩn/hiện cửa sổ chính (`main_window`), thư mục dữ liệu (`paths`), kiểm tra bản mới trên GitHub Releases (`update`: một GET, so x.y.z, parse JSON thuần có test). Mỗi mục là facade + bản thật + `unported.rs` cho OS chưa port (`tray`/`hotkey` có bản thật cả macOS để dev) | — | không |
 | `crates/ui` | `timbre-ui` | Design system: token theo vai trò (`theme.rs`) + component dùng chung | GPUI | có |
-| `crates/app` | `timbre` | Library + bin: cửa sổ, ba tab, cài đặt, preset người dùng, nối engine ↔ UI | tất cả | có |
+| `crates/app` | `timbre` | Library + bin: cửa sổ, năm tab (Giọng, Làm rõ mic, Soundboard, Thiết bị, Cài đặt), cài đặt, preset người dùng, nối engine ↔ UI | tất cả | có |
 | `crates/cli` | `timbre-cli` | Render WAV, liệt kê thiết bị, chạy live (không giao diện) | dsp, engine | không |
 
 Chiều phụ thuộc (mũi tên = "phụ thuộc vào"):
@@ -71,7 +71,38 @@ UI (render)  ◄── state ── TimbreApp ── tick(timer) ──► Sessi
 ```
 
 - `bridge.rs`: `ChainProcessor` (impl `timbre_engine::Processor`) và `Session::start`. Lấy `status()` và
-  `calibration()` trước khi chuyển chain vào engine.
+  `calibration()` trước khi chuyển chain vào engine. `Command` của processor là `BridgeCommand` (bọc `ChainCommand`
+  + `PlayClip`/`StopClip`/`StopAll`). Mỗi block: ghi bản gốc (thu thử) → `VoiceChain::process` → ghi bản đã đổi →
+  trộn soundboard. `Session::start(config, mode, denoise, params, bypass)` dựng `VoiceChain::with_denoise`.
+- Bộ lọc ồn Nhẹ/Tốt (`settings.denoise_engine`, mặc định Nhẹ): đổi khi đang chạy = `restart_if_running` (dựng lại
+  session ở luồng nền như lúc bật). Chip "máy yếu" dựa trên `mic_info::UnderrunWatch` (hàm thuần): `denoise_underruns`
+  phải tăng 3 nhịp 1 s liên tiếp mới báo; reset khi dựng lại session.
+- `mic_info.rs`: quyết định thuần (có test) cho badge/banner mic băng hẹp: tần số gốc ≤ 16 kHz, HOẶC đang chạy và cắt
+  dò được trong (0, 9 kHz). Tên thiết bị chỉ quyết định đuôi "(Bluetooth)".
+
+## Thu thử và Soundboard
+
+**Thu thử 5 giây** (`bridge/recorder.rs`): hai bộ đệm `AtomicU32` (bản gốc trước chuỗi, bản đã đổi sau chuỗi và
+trước soundboard) cấp phát sẵn lúc dựng `Session`; luồng audio chỉ `store` atomic, không cấp phát, không khoá.
+Trạng thái `Idle → Armed (UI) → Recording → Done (audio) → Idle (UI lấy)`; luồng audio tự đặt lại số đếm khi nhận
+`Armed` nên UI không tranh ghi. Bản đã đổi bỏ `latency_samples()` mẫu đầu để hai bản cùng nội dung. Chỉ thu khi
+đang BẬT (bật tạm sẽ phải đi qua `Link`, mở mic ngoài ý muốn). Nghe lại bằng `timbre_engine::play_clip` ra
+`settings.monitor` (không có thì loa mặc định), không bao giờ vào mic ảo.
+
+**`play_clip(device, Arc<[f32]>, rate) -> PlaybackHandle`** (`engine/playback.rs`): một luồng riêng giữ stream cpal,
+tự dừng khi hết clip; `PlaybackHandle::stop()`/`is_finished()`. Phần thuần `ClipRenderer` đọc clip theo khối, resample
+bằng `PullResampler` nếu tần số thiết bị ≠ tần số clip (xả đuôi bằng số 0), upmix bằng `upmix_mono`.
+
+**Soundboard** (`bridge/mixer.rs`, `soundboard.rs`, `app/clips.rs`, `view/soundboard.rs`): clip giải mã (symphonia:
+wav, mp3, ogg/vorbis, flac, dừng ngay khi quá 30 s) + resample 48 kHz mono ở luồng nền (tối đa 32 clip); settings chỉ
+lưu đường dẫn gốc, tên, âm lượng, phím tắt; mở app giải mã lại, file mất = "Không tìm thấy file". `Mixer` chạy
+trên luồng audio SAU chuỗi (clip không bị đổi giọng): tối đa 4 giọng (clip thứ 5 đẩy clip cũ nhất), limiter mềm
+(đường thẳng tới 0.8, tiệm cận 0.99) chỉ bật khi có clip, không cấp phát. `Arc` clip không bao giờ bị thả ở luồng
+audio: clip hết/dừng/bị đẩy ra đi qua ring ngược (`Returned`, 1024 chỗ ≫ hàng lệnh 256) để UI rút mỗi nhịp và thả;
+nếu ring đầy (không thể xảy ra) thì `mem::forget` còn hơn free trên luồng audio. Engine đẩy cùng một block vào ring
+main lẫn monitor nên khi "Nghe lại giọng đã đổi" bật, tai nghe đã nghe clip qua mixer; "Phát cả vào tai nghe của tôi"
+chỉ có tác dụng khi nghe lại TẮT (phát riêng bằng `play_clip`). Phím tắt clip: tag `1000 + id`, dừng tất cả: tag 2.
+
 - Đổi thiết bị / chế độ độ trễ / nghe lại khi đang chạy: dừng engine, dựng lại `VoiceChain(mode)` + `Engine`
   với tham số hiện tại.
 - Tham số gửi xuống = phần giọng của preset/chỉnh tay + phần mic (gain vào, lọc ồn, Clear Mic) là cài đặt riêng,
@@ -107,9 +138,9 @@ UI (render)  ◄── state ── TimbreApp ── tick(timer) ──► Sessi
 Máy trạng thái thuần `Link` (Off, Starting, Running, Waiting) tách khỏi GPUI/cpal và có unit test. `Engine::start` chạy
 ở luồng nền qua `background_executor` (liệt kê thiết bị + mở stream mất tới cả giây); mỗi lần khởi động có `generation`
 nên kết quả muộn của lần đã bị huỷ (tắt, đổi thiết bị) bị bỏ và session thừa dừng ở luồng nền. `Session` (và vì vậy
-`ChainProcessor`) phải `Send`: `VoiceChain` có thể chứa mô hình tract (`Rc`) nên `bridge.rs` bọc nó trong `MovedOnce`
-với `unsafe impl Send` có lý do; chỗ bảo đảm đúng là `timbre-dsp` (xem docs plan). Test `Send` ở `bridge.rs` chỉ canh các
-trường còn lại của `Session`. Chính sách lỗi: bấm tay mà lỗi → về Off + banner
+`ChainProcessor`) phải `Send`. `VoiceChain` tự là `Send` mà không cần `unsafe`: mô hình DeepFilterNet (tract, có `Rc`)
+luôn được dựng và chạy trong luồng worker riêng của `timbre-dsp`, chain chỉ giữ ring buffer + atomic. Test biên dịch
+`voice_chain_is_send` (dsp) và `session_crosses_threads` (app) canh điều này. Chính sách lỗi: bấm tay mà lỗi → về Off + banner
 đỏ như cũ; tự bật lúc mở app hoặc dựng lại sau khi thiết bị rớt mà lỗi → ở lại Waiting, không banner. Waiting dò
 `list_inputs/list_outputs` mỗi 2 s (không chồng hai lần dò) và dựng lại khi `devices_present` đúng.
 
@@ -141,7 +172,7 @@ Windows chưa kiểm bằng `cargo check -p timbre-platform --target x86_64-pc-w
 ## Chế độ minh hoạ cho dev
 
 `TIMBRE_DEMO=1` dùng thiết bị và số đo giả (không mở mic, không ghi cài đặt) để chụp màn hình;
-`TIMBRE_TAB=voice|mic|devices|settings` mở thẳng một tab; `TIMBRE_LANG=vi|en`, `TIMBRE_THEME=light|dark`, `TIMBRE_DEMO_UPDATE=1` (banner bản mới giả, không gọi mạng), `TIMBRE_DEMO_SCROLL=bottom` (cuộn tab Cài đặt xuống cuối); `scripts/shoot.sh all` chụp cả bộ ảnh vào `docs/screenshots/` (macOS); `TIMBRE_DEMO_STATE=waiting|starting|off` giả lập trạng thái kết nối; `TIMBRE_DEMO_CABLE=missing|downloading|launched|failed|failed-hash|failed-uac`
+`TIMBRE_TAB=voice|mic|soundboard|devices|settings` mở thẳng một tab; `TIMBRE_DEMO_NARROW=receiver` (mic 48 kHz mà cắt dò được ~7 kHz), `TIMBRE_DEMO_DENOISE=strong|overload`, `TIMBRE_DEMO_CLIPS=1` (clip giả), `TIMBRE_DEMO_REC=recording|done` (thu thử); `TIMBRE_LANG=vi|en`, `TIMBRE_THEME=light|dark`, `TIMBRE_DEMO_UPDATE=1` (banner bản mới giả, không gọi mạng), `TIMBRE_DEMO_SCROLL=bottom` (cuộn tab Cài đặt / Làm rõ mic / Soundboard xuống cuối); `scripts/shoot.sh all` chụp cả bộ ảnh vào `docs/screenshots/` (macOS); `TIMBRE_DEMO_STATE=waiting|starting|off` giả lập trạng thái kết nối; `TIMBRE_DEMO_CABLE=missing|downloading|launched|failed|failed-hash|failed-uac`
 (cùng `TIMBRE_DEMO=1`) giả lập nhánh Windows chưa có VB-Cable, không tải thật. Xem `crates/app/src/demo.rs`.
 
 ## Chưa có (so với playbook)

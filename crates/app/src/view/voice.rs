@@ -5,11 +5,12 @@ use gpui_kit::*;
 use timbre_dsp::PresetGroup;
 use timbre_ui::theme::{self, Role, StyledExt};
 use timbre_ui::{
-    Button, ButtonKind, Card, Chip, ChipKind, ParamSlider, RadioList, RadioOption, StarToggle,
-    Switch, SwitchRow,
+    Button, ButtonKind, Card, Chip, ChipKind, ParamSlider, Progress, RadioList, RadioOption,
+    StarToggle, Switch, SwitchRow,
 };
 
-use crate::app::TimbreApp;
+use crate::app::{RecUi, Take, TimbreApp};
+use crate::bridge::recorder::REC_SECONDS;
 use crate::knobs::Knob;
 use crate::texts;
 
@@ -222,6 +223,109 @@ impl TimbreApp {
             )
     }
 
+    /// Thu thử 5 giây rồi nghe lại bản gốc / đã đổi.
+    fn record_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = texts::t();
+        let e = cx.entity();
+        let running = self.running();
+        let body = match &self.rec_ui {
+            RecUi::Idle => {
+                let rec = e.clone();
+                let mut btn = Button::new("rec-start", t.rec_btn)
+                    .kind(ButtonKind::Clear)
+                    .icon("mic")
+                    .disabled(!running)
+                    .on_click(move |_, _, app| {
+                        rec.update(app, |this, cx| this.start_recording(cx))
+                    });
+                if !running {
+                    btn = btn.tooltip(t.rec_needs_engine);
+                }
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(theme::S12)
+                    .child(btn)
+                    .children((!running).then(|| {
+                        div()
+                            .text_role(Role::Caption)
+                            .text_color(theme::warn())
+                            .child(t.rec_needs_engine)
+                    }))
+            }
+            RecUi::Recording(p) => {
+                let cancel = e.clone();
+                let left = ((1.0 - p) * REC_SECONDS as f32).ceil().max(0.0) as u32;
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(theme::S12)
+                    .child(div().text_role(Role::Body).child(t.rec_recording))
+                    .child(div().flex_1().child(Progress::new(*p, theme::clear())))
+                    .child(
+                        div()
+                            .text_role(Role::Mono)
+                            .child(texts::rec_countdown(left)),
+                    )
+                    .child(
+                        Button::new("rec-cancel", t.dlg_cancel).on_click(move |_, _, app| {
+                            cancel.update(app, |this, cx| this.discard_recording(cx))
+                        }),
+                    )
+            }
+            RecUi::Ready(..) => {
+                let (orig, changed, again) = (e.clone(), e.clone(), e.clone());
+                let hear = |on: bool, id: &'static str, label: &'static str| {
+                    Button::new(id, if on { t.rec_stop } else { label })
+                        .kind(if on {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Secondary
+                        })
+                        .icon(if on { "x" } else { "headphones" })
+                };
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(theme::S8)
+                    .child(
+                        hear(
+                            self.is_listening(Take::Original),
+                            "rec-orig",
+                            t.rec_hear_original,
+                        )
+                        .on_click(move |_, _, app| {
+                            orig.update(app, |this, cx| this.listen(Take::Original, cx));
+                        }),
+                    )
+                    .child(
+                        hear(
+                            self.is_listening(Take::Changed),
+                            "rec-changed",
+                            t.rec_hear_changed,
+                        )
+                        .on_click(move |_, _, app| {
+                            changed.update(app, |this, cx| this.listen(Take::Changed, cx));
+                        }),
+                    )
+                    .child(
+                        Button::new("rec-again", t.rec_again)
+                            .icon("rotate-ccw")
+                            .disabled(!running)
+                            .on_click(move |_, _, app| {
+                                again.update(app, |this, cx| this.start_recording(cx));
+                            }),
+                    )
+                    .child(div().text_role(Role::Caption).child(t.rec_done_hint))
+            }
+        };
+        Card::new(t.rec_title).child(body)
+    }
+
     pub(super) fn voice_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let e = cx.entity();
         let walkie = SwitchRow::new(
@@ -296,6 +400,7 @@ impl TimbreApp {
                     .flex_col()
                     .gap(theme::S20)
                     .child(self.preset_header(cx))
+                    .child(self.record_card(cx))
                     .child(
                         div()
                             .flex()

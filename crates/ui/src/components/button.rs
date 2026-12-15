@@ -1,5 +1,6 @@
 //! Nút: Primary (san hô), Clear (xanh), Secondary, Ghost, Danger.
 
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 
@@ -23,6 +24,7 @@ pub struct Button {
     icon: Option<SharedString>,
     height: Pixels,
     disabled: bool,
+    tooltip: Option<SharedString>,
     on_click: Option<Handler>,
 }
 
@@ -35,6 +37,7 @@ impl Button {
             icon: None,
             height: theme::H30,
             disabled: false,
+            tooltip: None,
             on_click: None,
         }
     }
@@ -56,6 +59,12 @@ impl Button {
 
     pub fn disabled(mut self, d: bool) -> Self {
         self.disabled = d;
+        self
+    }
+
+    /// Chú thích hiện khi rê chuột vào (kể cả khi nút đang mờ, để giải thích vì sao).
+    pub fn tooltip(mut self, text: impl Into<SharedString>) -> Self {
+        self.tooltip = Some(text.into());
         self
     }
 
@@ -148,13 +157,16 @@ impl RenderOnce for Button {
         if let (Some(handler), true) = (self.on_click, enabled) {
             el = el.on_click(handler);
         }
-        el.when_some(self.icon, |d, name| d.child(icon(&name, theme::ICON_S, fg)))
-            .child(
-                div()
-                    .text_role(Role::Body)
-                    .text_color(fg)
-                    .font_weight(FontWeight::MEDIUM)
-                    .child(self.label),
-            )
+        el.when_some(self.tooltip, |d, text| {
+            d.tooltip(move |window, cx| Tooltip::new(text.clone()).build(window, cx))
+        })
+        .when_some(self.icon, |d, name| d.child(icon(&name, theme::ICON_S, fg)))
+        .child(
+            div()
+                .text_role(Role::Body)
+                .text_color(fg)
+                .font_weight(FontWeight::MEDIUM)
+                .child(self.label),
+        )
     }
 }

@@ -20,14 +20,14 @@ use crate::{MAX_BLOCK, OVERFLOW_FACTOR, Processor};
 /// Frames rendered per step in the playback callback (bounds the scratch buffer).
 const OUT_STEP: usize = 1024;
 
-struct Opened {
-    device: cpal::Device,
-    name: String,
-    config: StreamConfig,
-    format: SampleFormat,
+pub(crate) struct Opened {
+    pub(crate) device: cpal::Device,
+    pub(crate) name: String,
+    pub(crate) config: StreamConfig,
+    pub(crate) format: SampleFormat,
 }
 
-fn open(dir: Direction, name: Option<&str>) -> Result<Opened, EngineError> {
+pub(crate) fn open(dir: Direction, name: Option<&str>) -> Result<Opened, EngineError> {
     let device = pick(dir, name)?;
     let dev_name = device_name(&device);
     let supported = default_config(&device, dir).map_err(|e| EngineError::DeviceConfig {
@@ -44,7 +44,7 @@ fn open(dir: Direction, name: Option<&str>) -> Result<Opened, EngineError> {
     })
 }
 
-fn on_stream_error(shared: &Shared, label: &str, e: &cpal::Error) {
+pub(crate) fn on_stream_error(shared: &Shared, label: &str, e: &cpal::Error) {
     match e.kind() {
         ErrorKind::Xrun => {
             shared.xruns.fetch_add(1, Relaxed);
@@ -55,7 +55,7 @@ fn on_stream_error(shared: &Shared, label: &str, e: &cpal::Error) {
     }
 }
 
-fn unsupported(dir: Direction, o: &Opened) -> EngineError {
+pub(crate) fn unsupported(dir: Direction, o: &Opened) -> EngineError {
     EngineError::UnsupportedFormat {
         kind: dir.label(),
         name: o.name.clone(),

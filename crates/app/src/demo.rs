@@ -1,13 +1,16 @@
 //! Chế độ minh hoạ cho dev (`TIMBRE_DEMO=1`): thiết bị và số đo giả để chụp màn hình mà không
 //! mở mic, không ghi cài đặt. Không có tác dụng khi biến môi trường không đặt.
 
-use timbre_dsp::{BandSource, ChainParams};
+use std::sync::Arc;
+
+use timbre_dsp::{BandSource, ChainParams, DenoiseEngine};
 use timbre_engine::{DeviceInfo, EngineStats};
 
-use crate::app::TimbreApp;
+use crate::app::{RecUi, TimbreApp};
 use crate::cable_install::{CableFail, CableUi};
 use crate::link::Phase;
-use crate::settings::{LangPref, ThemePref};
+use crate::settings::{ClipEntry, LangPref, ThemePref};
+use crate::soundboard::{ClipState, DecodeError};
 
 pub fn enabled() -> bool {
     std::env::var_os("TIMBRE_DEMO").is_some()
@@ -42,6 +45,13 @@ pub fn release() -> timbre_platform::update::Release {
 }
 
 pub const HFP_MIC: &str = "Headset Microphone (Bluetooth Hands-Free)";
+/// Receiver USB 2.4 GHz báo 48 kHz nhưng bên trong đã cắt dải.
+pub const RECEIVER_MIC: &str = "Wireless Headset (USB 2.4 GHz)";
+
+/// `TIMBRE_DEMO_NARROW=receiver`: mic 48 kHz mà cắt dò được chỉ ~7 kHz (nhánh không dựa vào tần số gốc).
+fn receiver_demo() -> bool {
+    std::env::var("TIMBRE_DEMO_NARROW").as_deref() == Ok("receiver")
+}
 
 fn dev(name: &str, rate: u32, is_default: bool) -> DeviceInfo {
     DeviceInfo {
@@ -83,7 +93,8 @@ pub fn devices(with_cable: bool) -> (Vec<DeviceInfo>, Vec<DeviceInfo>) {
     }
     (
         vec![
-            dev(HFP_MIC, 16_000, true),
+            dev(HFP_MIC, 16_000, !receiver_demo()),
+            dev(RECEIVER_MIC, 48_000, receiver_demo()),
             dev("Microphone (USB Audio)", 48_000, false),
             dev("Webcam Microphone", 48_000, false),
         ],
@@ -95,7 +106,7 @@ pub fn stats() -> EngineStats {
     EngineStats {
         in_peak: 0.0,
         out_peak: 0.0,
-        input_rate: 16_000,
+        input_rate: if receiver_demo() { 48_000 } else { 16_000 },
         output_rate: 48_000,
         monitor_rate: None,
         fill_ms: 40.0,
@@ -130,7 +141,34 @@ pub fn apply_settings(app: &mut TimbreApp) {
             .map(|p| p.params)
             .unwrap_or_default()
     };
-    app.settings.input = Some(HFP_MIC.to_owned());
+    app.settings.input = Some(
+        if receiver_demo() {
+            RECEIVER_MIC
+        } else {
+            HFP_MIC
+        }
+        .to_owned(),
+    );
+    // `TIMBRE_DEMO_DENOISE=strong|overload`: bộ lọc Tốt (overload: kèm chip máy yếu).
+    if matches!(
+        std::env::var("TIMBRE_DEMO_DENOISE").as_deref(),
+        Ok("strong" | "overload")
+    ) {
+        app.settings.denoise_engine = DenoiseEngine::Strong;
+    }
+    if std::env::var_os("TIMBRE_DEMO_CLIPS").is_some() {
+        app.settings.soundboard.clips = DEMO_CLIPS
+            .iter()
+            .enumerate()
+            .map(|(i, (path, name, volume, hotkey))| ClipEntry {
+                id: i as u32 + 1,
+                path: (*path).to_owned(),
+                name: (*name).to_owned(),
+                volume: *volume,
+                hotkey: (*hotkey).to_owned(),
+            })
+            .collect();
+    }
     app.settings.mic.clear.source = BandSource::Narrow4k;
     app.settings.mic.clear.eq_gains_db = [1.5, 0.5, -1.0, -2.5, 1.0, 3.0, 4.0];
     app.settings.mic.denoise = true;
@@ -140,4 +178,48 @@ pub fn apply_settings(app: &mut TimbreApp) {
         .filter(|id| app.presets.iter().any(|p| p.id == **id))
         .map(|id| (*id).to_owned())
         .collect();
+}
+
+/// (đường dẫn giả, tên, âm lượng, phím tắt) của `TIMBRE_DEMO_CLIPS=1`.
+const DEMO_CLIPS: [(&str, &str, f32, &str); 5] = [
+    ("demo/airhorn.mp3", "Airhorn", 0.8, "Ctrl+Alt+F1"),
+    ("demo/applause.wav", "Applause", 0.6, "Ctrl+Alt+F2"),
+    ("demo/sad-trombone.ogg", "Sad trombone", 1.0, ""),
+    ("demo/rimshot.flac", "Rimshot", 0.7, "Ctrl+Alt+F4"),
+    ("demo/missing-vine-boom.mp3", "Vine boom", 0.9, ""),
+];
+
+/// Trạng thái giải mã giả của clip demo (không đọc file).
+pub fn clip_state(path: &str) -> ClipState {
+    let secs = match path {
+        "demo/airhorn.mp3" => 1.8,
+        "demo/applause.wav" => 4.2,
+        "demo/sad-trombone.ogg" => 2.6,
+        "demo/rimshot.flac" => 0.9,
+        _ => return ClipState::Failed(DecodeError::NotFound),
+    };
+    // Chỉ độ dài là hiện ra; không cần nội dung thật.
+    ClipState::Ready(vec![0.0f32; (secs * 48_000.0) as usize].into())
+}
+
+/// Clip nào đang "phát" trong ảnh chụp.
+pub fn clip_playing(path: &str) -> bool {
+    path == "demo/applause.wav"
+}
+
+/// Trạng thái chạy giả sau khi app dựng xong: thu thử, cắt dò được, cảnh báo lọc ồn.
+pub fn apply_runtime(app: &mut TimbreApp) {
+    // `TIMBRE_DEMO_REC=recording|done`.
+    match std::env::var("TIMBRE_DEMO_REC").as_deref() {
+        Ok("recording") => app.rec_ui = RecUi::Recording(0.45),
+        Ok("done") => {
+            let clip: Arc<[f32]> = vec![0.0f32; 48_000].into();
+            app.rec_ui = RecUi::Ready(Arc::clone(&clip), clip);
+        }
+        _ => {}
+    }
+    if receiver_demo() {
+        app.cutoffs = (6_800.0, 6_800.0);
+    }
+    app.denoise_overloaded = std::env::var("TIMBRE_DEMO_DENOISE").as_deref() == Ok("overload");
 }

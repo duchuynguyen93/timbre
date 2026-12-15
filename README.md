@@ -6,8 +6,10 @@ Timbre là app đổi giọng mic thời gian thực cho Windows (viết bằng 
 
 - Preset giọng (nam, nữ, bé gái, bé trai, cụ ông, cụ bà, cao, trầm...), mọi thông số chỉnh được và lưu thành preset riêng.
 - Preset phong cách (kể chuyện đêm khuya, phát thanh viên, bình luận viên) và hiệu ứng (robot, quái vật, bộ đàm, trong hang...).
-- **Clear Mic**: làm rõ tiếng mic tai nghe Bluetooth.
-- Lọc ồn (RNNoise).
+- **Clear Mic**: làm rõ tiếng mic băng hẹp (tai nghe Bluetooth ở chế độ gọi, và nhiều tai nghe 2.4 GHz cũng chỉ truyền mic 16 kHz).
+- Lọc ồn chọn được: Nhẹ (RNNoise, +20 ms) hoặc Tốt (AI DeepFilterNet, +45 ms).
+- **Thu thử 5 giây** rồi nghe lại bản gốc / bản đã đổi ngay trong app (ra tai nghe, không vào mic ảo).
+- **Soundboard**: thêm clip wav/mp3/ogg/flac (tối đa 30 giây, 32 clip), phím tắt từng clip, âm lượng riêng; clip chạy sau bộ đổi giọng nên không bị đổi giọng.
 - Nghe lại giọng của mình qua tai nghe, có nút A/B so với giọng gốc.
 
 Không có preset nhái giọng người thật. DSP (cao độ, formant, EQ) không tạo được giọng của một người cụ thể; muốn vậy phải huấn luyện model AI trên giọng người đó, và Timbre không làm việc này.
@@ -24,11 +26,13 @@ Windows không cho app thường tạo thiết bị thu âm, nên Timbre phát g
 
 Timbre không đóng gói VB-Cable và không cài im lặng (điều khoản VB-Cable). VB-CABLE là donationware của VB-Audio.
 
-## Vì sao mic Bluetooth nghe nghẹn
+## Vì sao mic không dây nghe nghẹn
 
-Khi mic tai nghe Bluetooth bật, tai nghe chuyển từ A2DP sang profile Hands-Free (HFP): mic chỉ còn 8 kHz (băng thông ~4 kHz) hoặc 16 kHz (~8 kHz). Mất dải trên 4 kHz là mất phụ âm s/x/ch/th và độ "thoáng", nên nghe bí như nghẹt mũi.
+1. **Mic bị nén băng hẹp.** Bluetooth ở chế độ gọi (HFP) chỉ truyền mic 8 kHz (băng thông ~4 kHz) hoặc 16 kHz (~8 kHz), và nhiều tai nghe 2.4 GHz cũng chỉ truyền mic 16 kHz. Mất dải trên 4 kHz là mất phụ âm s/x/ch/th và độ "thoáng". Tai nghe như Corsair HS80 không bị vì mic 96 kHz qua Slipstream. Cách kiểm: Windows Sound > Recording > Properties > Advanced > Default Format.
+2. **Nhiều lớp lọc ồn chồng nhau** (phần mềm hãng, Krisp/khử vọng của Discord, Audio enhancements của Windows) làm giọng như dưới nước: tắt bớt, chỉ dùng bộ lọc ồn của Timbre.
+3. **Vị trí mic**: ngang khoé miệng, cách khoảng 2-3 đốt ngón tay.
 
-Clear Mic làm được: giảm cộng hưởng mũi, tổng hợp lại dải cao (bandwidth extension) và lọc ồn, nghe rõ hơn hẳn. Clear Mic không làm được: khôi phục thông tin đã mất; kết quả vẫn không bằng mic thật băng rộng. Muốn tốt nhất: dùng mic khác (laptop/webcam, hoặc tai nghe dùng dongle 2.4 GHz) để tai nghe Bluetooth giữ A2DP.
+Clear Mic làm được: giảm cộng hưởng mũi, tổng hợp lại dải cao (bandwidth extension) và lọc ồn, nghe rõ hơn hẳn. Clear Mic không làm được: khôi phục thông tin đã mất; kết quả vẫn không bằng mic thật băng rộng. Tab "Làm rõ mic" tự gợi ý khi thấy mic băng hẹp (kể cả receiver 2.4 GHz báo 48 kHz nhưng bên trong đã nén).
 
 ## Độ trễ
 

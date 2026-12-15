@@ -22,6 +22,9 @@ serde_json = "1"
 log = "0.4"
 sys-locale = "0.3"
 env_logger = "0.11"
+rtrb = "0.4"
+# Giải mã clip soundboard; chỉ bật các định dạng cần (wav, mp3, ogg/vorbis, flac).
+symphonia = { version = "0.6", default-features = false, features = ["wav", "pcm", "mp3", "ogg", "vorbis", "flac"] }
 
 [dev-dependencies]
 tempfile = "3"

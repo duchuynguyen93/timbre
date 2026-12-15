@@ -24,11 +24,11 @@ cũng không nhét VB-Cable vào bộ cài Timbre. VB-CABLE là donationware: d�
 Timbre chạy bằng quyền người dùng thường và không bao giờ tự nâng quyền. Việc cần quyền quản trị (cài VB-Cable)
 chỉ xảy ra khi bạn bấm cài, qua hộp UAC của Windows, và chỉ áp cho bộ cài của VB-Audio chứ không phải Timbre.
 
-## Khôi phục băng thông bị mất của mic Bluetooth
+## Khôi phục băng thông bị mất của mic băng hẹp
 
-Mic Bluetooth ở chế độ Hands-Free chỉ gửi 8/16 kHz; thông tin trên 4/8 kHz đã mất, phần mềm không khôi phục
+Mic băng hẹp (Bluetooth ở chế độ Hands-Free gửi 8/16 kHz; nhiều tai nghe 2.4 GHz cũng chỉ gửi mic 16 kHz): thông tin trên 4/8 kHz đã mất, phần mềm không khôi phục
 được. Clear Mic chỉ làm giọng **rõ hơn hẳn** (bớt nghẹn mũi, tổng hợp lại dải cao, lọc ồn), không phải trả lại
-chất lượng gốc. Tai nghe dùng dongle 2.4 GHz riêng hoặc LE Audio không gặp vấn đề này.
+chất lượng gốc. Tai nghe có mic băng rộng thật (như Corsair HS80, mic 96 kHz qua Slipstream) hoặc LE Audio không gặp vấn đề này.
 
 ## Gửi âm thanh ra ngoài máy
 

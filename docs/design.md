@@ -9,6 +9,7 @@ font đơn cách. Mọi token nằm ở `crates/ui/src/theme.rs`; tài liệu n�
 
 Ảnh chụp: `docs/screenshots/tab-voice.png`, `tab-mic.png`, `tab-devices.png`, `tab-settings.png`, `state-waiting.png` (`TIMBRE_DEMO_STATE=waiting`), `favorites-star.png` (ngôi sao + số thứ tự ở tab Giọng) (chụp bằng `TIMBRE_DEMO=1`); trạng thái cài mic ảo: `cable-missing.png`, `cable-downloading.png`,
 `cable-launched.png`, `cable-failed.png`, `cable-banner.png` (thêm `TIMBRE_DEMO_CABLE=...`).
+Mic clarity / Soundboard / thu thử: `mic-clarity-vi.png`, `mic-clarity-en.png` (receiver 2.4 GHz báo 48 kHz), `soundboard-vi.png`, `soundboard-en.png`, `rec-recording.png`, `rec-done.png`.
 
 ## Màu theo vai trò
 
@@ -40,7 +41,7 @@ san hô đậm #B53219 (chữ trắng trên nút), xanh Clear Mic đậm #0A6A93
 | `wash` / `wash_strong` | #1D2026 / #272B33 | hover / pressed-đang chọn |
 | `fill_disabled` | #1A1C21 | nền control bị khoá |
 
-Mỗi tab một màu slider: Giọng/Thiết bị = san hô, Mic không dây = xanh (`theme::tint_sliders`).
+Mỗi tab một màu slider: Giọng/Soundboard/Thiết bị = san hô, Làm rõ mic = xanh (`theme::tint_sliders`).
 
 ## Kích thước
 

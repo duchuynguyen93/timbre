@@ -16,6 +16,7 @@ pub mod drift;
 mod engine;
 mod error;
 mod host;
+pub mod playback;
 pub mod playout;
 pub mod resample;
 mod shared;
@@ -25,6 +26,7 @@ pub use devices::{
 };
 pub use engine::{Engine, EngineConfig, EngineStats};
 pub use error::EngineError;
+pub use playback::{ClipRenderer, PlaybackHandle, play_clip};
 
 /// Internal sample rate (mono `f32`) seen by the [`Processor`].
 pub const ENGINE_RATE: u32 = 48_000;

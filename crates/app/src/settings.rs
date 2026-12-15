@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use timbre_dsp::{ChainParams, ClearMicParams, LatencyMode};
+use timbre_dsp::{ChainParams, ClearMicParams, DenoiseEngine, LatencyMode};
 use timbre_platform::hotkey::{Chord, Key, Mods};
 
 use crate::files;
@@ -80,6 +80,8 @@ pub struct HotkeySettings {
     pub toggle_bypass: String,
     /// Chỉ phím bổ trợ ("Ctrl+Alt"); số 1..9 đi kèm là preset yêu thích thứ n.
     pub favorite_mods: String,
+    /// Dừng mọi clip soundboard (rỗng = chưa gán).
+    pub stop_all: String,
 }
 
 impl Default for HotkeySettings {
@@ -88,6 +90,7 @@ impl Default for HotkeySettings {
             toggle_voice: "Ctrl+Alt+V".to_owned(),
             toggle_bypass: "Ctrl+Alt+B".to_owned(),
             favorite_mods: "Ctrl+Alt".to_owned(),
+            stop_all: String::new(),
         }
     }
 }
@@ -99,6 +102,10 @@ impl HotkeySettings {
 
     pub fn toggle_bypass_chord(&self) -> Option<Chord> {
         Chord::parse(&self.toggle_bypass)
+    }
+
+    pub fn stop_all_chord(&self) -> Option<Chord> {
+        Chord::parse(&self.stop_all)
     }
 
     /// Tổ hợp áp preset yêu thích thứ `n` (1..=9).
@@ -124,7 +131,77 @@ impl HotkeySettings {
         if !self.favorite_mods.is_empty() && !mods_ok {
             self.favorite_mods = d.favorite_mods;
         }
+        if Chord::parse(&self.stop_all).is_none() {
+            self.stop_all.clear();
+        }
         self
+    }
+}
+
+/// Số clip soundboard tối đa.
+pub const MAX_CLIPS: usize = 32;
+
+/// Một clip soundboard: chỉ lưu đường dẫn gốc (không chép file), giải mã lại mỗi lần mở app.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipEntry {
+    /// Định danh ổn định (không đổi khi xoá clip khác).
+    pub id: u32,
+    pub path: String,
+    pub name: String,
+    /// 0..=1.
+    pub volume: f32,
+    /// Chuỗi phím tắt ("Ctrl+Alt+F1"); rỗng = chưa gán.
+    pub hotkey: String,
+}
+
+impl Default for ClipEntry {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            path: String::new(),
+            name: String::new(),
+            volume: 0.8,
+            hotkey: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SoundboardSettings {
+    pub clips: Vec<ClipEntry>,
+    /// Phát clip cả vào tai nghe của tôi (khi nghe lại đang tắt; đang bật thì đã nghe sẵn).
+    pub to_headphones: bool,
+}
+
+impl SoundboardSettings {
+    /// Cắt còn [`MAX_CLIPS`], kẹp âm lượng, id không trùng, phím hỏng thì để rỗng.
+    fn sanitized(mut self) -> Self {
+        self.clips.truncate(MAX_CLIPS);
+        let mut used: Vec<u32> = Vec::new();
+        let mut next = self.clips.iter().map(|c| c.id).max().map_or(1, |m| m + 1);
+        for c in &mut self.clips {
+            if used.contains(&c.id) {
+                c.id = next;
+                next += 1;
+            }
+            used.push(c.id);
+            c.volume = if c.volume.is_finite() {
+                c.volume.clamp(0.0, 1.0)
+            } else {
+                ClipEntry::default().volume
+            };
+            if Chord::parse(&c.hotkey).is_none() {
+                c.hotkey.clear();
+            }
+        }
+        self
+    }
+
+    /// Id chưa dùng cho clip mới.
+    pub fn fresh_id(&self) -> u32 {
+        self.clips.iter().map(|c| c.id).max().map_or(1, |m| m + 1)
     }
 }
 
@@ -161,6 +238,9 @@ pub struct Settings {
     pub favorites: Vec<String>,
     pub language: LangPref,
     pub theme: ThemePref,
+    /// Bộ lọc ồn của chuỗi: Nhẹ (RNNoise) hoặc Tốt (DeepFilterNet). Đổi = dựng lại chuỗi.
+    pub denoise_engine: DenoiseEngine,
+    pub soundboard: SoundboardSettings,
     /// Tự hỏi GitHub xem có bản mới không (lúc mở app, rồi mỗi 24 giờ).
     pub auto_update_check: bool,
     /// Bản đã bấm "Bỏ qua bản này" (không báo lại đúng bản đó).
@@ -188,6 +268,8 @@ impl Default for Settings {
             favorites: Vec::new(),
             language: LangPref::default(),
             theme: ThemePref::default(),
+            denoise_engine: DenoiseEngine::default(),
+            soundboard: SoundboardSettings::default(),
             auto_update_check: true,
             skipped_update: None,
         }
@@ -216,6 +298,7 @@ impl Settings {
             .window
             .filter(|(w, h)| w.is_finite() && h.is_finite() && *w >= 200.0 && *h >= 200.0);
         self.hotkeys = self.hotkeys.sanitized();
+        self.soundboard = std::mem::take(&mut self.soundboard).sanitized();
         // Bỏ trùng, giữ thứ tự thêm, cắt còn 9.
         let mut seen = Vec::new();
         for id in std::mem::take(&mut self.favorites) {
@@ -368,6 +451,68 @@ mod tests {
             (LangPref::Auto, ThemePref::System)
         );
         assert!(odd.monitor_enabled);
+    }
+
+    #[test]
+    fn denoise_engine_defaults_to_light_and_roundtrips() {
+        let s = Settings::from_json("{}").unwrap();
+        assert_eq!(s.denoise_engine, DenoiseEngine::Light);
+        let s = Settings {
+            denoise_engine: DenoiseEngine::Strong,
+            ..Settings::default()
+        };
+        let back = Settings::from_json(&s.to_json().unwrap()).unwrap();
+        assert_eq!(back.denoise_engine, DenoiseEngine::Strong);
+    }
+
+    #[test]
+    fn soundboard_roundtrips_through_json() {
+        let mut s = Settings::default();
+        s.soundboard.to_headphones = true;
+        s.soundboard.clips = vec![
+            ClipEntry {
+                id: 4,
+                path: "C:\\sfx\\airhorn.mp3".into(),
+                name: "Airhorn".into(),
+                volume: 0.5,
+                hotkey: "Ctrl+Alt+F1".into(),
+            },
+            ClipEntry {
+                id: 9,
+                path: "/home/a/clap.wav".into(),
+                name: "Vỗ tay".into(),
+                volume: 1.0,
+                hotkey: String::new(),
+            },
+        ];
+        let back = Settings::from_json(&s.to_json().unwrap()).unwrap();
+        assert_eq!(back, s);
+        assert_eq!(back.soundboard.fresh_id(), 10);
+    }
+
+    #[test]
+    fn soundboard_is_sanitized() {
+        let clips: Vec<serde_json::Value> = (0..40)
+            .map(|i| serde_json::json!({"id": i % 3, "path": format!("/a/{i}.wav"), "volume": 7.0, "hotkey": "banana"}))
+            .collect();
+        let json = serde_json::json!({"soundboard": {"clips": clips}}).to_string();
+        let s = Settings::from_json(&json).unwrap();
+        assert_eq!(s.soundboard.clips.len(), MAX_CLIPS);
+        let mut ids: Vec<u32> = s.soundboard.clips.iter().map(|c| c.id).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), MAX_CLIPS, "id phải duy nhất");
+        assert!(
+            s.soundboard
+                .clips
+                .iter()
+                .all(|c| c.volume == 1.0 && c.hotkey.is_empty())
+        );
+        // Thiếu trường (file cũ / sửa tay) → mặc định.
+        let old =
+            Settings::from_json(r#"{"soundboard": {"clips": [{"path": "/x.wav"}]}}"#).unwrap();
+        assert_eq!(old.soundboard.clips[0].volume, 0.8);
+        assert!(!old.soundboard.to_headphones);
     }
 
     #[test]

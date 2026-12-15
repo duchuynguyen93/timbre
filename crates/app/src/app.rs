@@ -1,6 +1,7 @@
 //! Trạng thái và logic của app. `render` (view.rs) chỉ vẽ lại từ đây; mọi thay đổi đi qua
 //! các method ở đây và gọi `cx.notify()`.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -8,12 +9,12 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::*;
 use timbre_dsp::{
-    BandSource, CalibrationState, ChainCommand, ChainParams, LatencyMode, Preset, PresetGroup,
-    UserPreset,
+    BandSource, CalibrationState, ChainCommand, ChainParams, DenoiseEngine, LatencyMode, Preset,
+    PresetGroup, UserPreset,
 };
 use timbre_engine::{
-    DeviceInfo, EngineConfig, EngineError, EngineStats, find_virtual_cable, list_inputs,
-    list_outputs,
+    DeviceInfo, ENGINE_RATE, EngineConfig, EngineError, EngineStats, PlaybackHandle,
+    find_virtual_cable, list_inputs, list_outputs, play_clip,
 };
 use timbre_platform::hotkey::{Chord, Hotkeys, Key, Mods};
 use timbre_platform::instance;
@@ -29,10 +30,17 @@ use crate::files;
 use crate::knobs::{self, Knob};
 use crate::link::{self, Link, Needed, Outcome, Phase, StartTicket};
 use crate::meters::MeterState;
+use crate::mic_info::UnderrunWatch;
 use crate::presets::{self, UserStore};
-use crate::settings::{LangPref, MAX_FAVORITES, MicSettings, Settings, ThemePref};
+use crate::settings::{
+    ClipEntry, LangPref, MAX_CLIPS, MAX_FAVORITES, MicSettings, Settings, ThemePref,
+};
+use crate::soundboard::{ClipState, DecodeError};
 use crate::texts;
 use crate::transfer;
+
+mod clips;
+mod recording;
 
 /// Nhịp poll khi engine chạy (~30 lần/s).
 const TICK_RUNNING: Duration = Duration::from_millis(33);
@@ -50,17 +58,25 @@ pub const CALIBRATE_SECONDS: f32 = 5.0;
 pub enum Tab {
     Voice,
     Mic,
+    Soundboard,
     Devices,
     Settings,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 4] = [Tab::Voice, Tab::Mic, Tab::Devices, Tab::Settings];
+    pub const ALL: [Tab; 5] = [
+        Tab::Voice,
+        Tab::Mic,
+        Tab::Soundboard,
+        Tab::Devices,
+        Tab::Settings,
+    ];
 
     pub fn from_env(s: &str) -> Option<Self> {
         match s {
             "voice" => Some(Self::Voice),
             "mic" => Some(Self::Mic),
+            "soundboard" => Some(Self::Soundboard),
             "devices" => Some(Self::Devices),
             "settings" => Some(Self::Settings),
             _ => None,
@@ -132,37 +148,69 @@ pub enum DialogState {
         id: String,
         name: String,
     },
+    RenameClip {
+        id: u32,
+        input: Entity<InputState>,
+        error: bool,
+    },
     /// Lần đầu bấm X: báo Timbre sẽ chạy tiếp ở khay.
     TrayHint,
 }
 
 /// Ô phím tắt trong tab Cài đặt.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum HotkeySlot {
     ToggleVoice,
     ToggleBypass,
     Favorites,
+    /// Dừng mọi clip soundboard.
+    StopAll,
+    /// Clip soundboard theo id.
+    Clip(u32),
 }
 
-impl HotkeySlot {
-    pub fn index(self) -> usize {
-        match self {
-            Self::ToggleVoice => 0,
-            Self::ToggleBypass => 1,
-            Self::Favorites => 2,
-        }
+/// Tag đăng ký phím tắt với platform: 0 = bật/tắt, 1 = A/B, 2 = dừng mọi clip, 10 + n = yêu thích
+/// thứ n+1, 1000 + id = clip soundboard.
+const TAG_TOGGLE_VOICE: usize = 0;
+const TAG_TOGGLE_BYPASS: usize = 1;
+const TAG_STOP_ALL: usize = 2;
+const TAG_FAVORITE_BASE: usize = 10;
+const TAG_CLIP_BASE: usize = 1000;
+
+/// Ô phím tắt ↔ tag. Tag clip phải được nhận trước nhánh yêu thích (nhánh "còn lại").
+fn slot_of_tag(tag: usize) -> HotkeySlot {
+    match tag {
+        TAG_TOGGLE_VOICE => HotkeySlot::ToggleVoice,
+        TAG_TOGGLE_BYPASS => HotkeySlot::ToggleBypass,
+        TAG_STOP_ALL => HotkeySlot::StopAll,
+        t if t >= TAG_CLIP_BASE => HotkeySlot::Clip((t - TAG_CLIP_BASE) as u32),
+        _ => HotkeySlot::Favorites,
     }
 }
 
-/// Tag đăng ký phím tắt với platform: 0 = bật/tắt, 1 = A/B, 10 + n = yêu thích thứ n+1.
-const TAG_TOGGLE_VOICE: usize = 0;
-const TAG_TOGGLE_BYPASS: usize = 1;
-const TAG_FAVORITE_BASE: usize = 10;
+/// Bản thu thử ở phía UI.
+#[derive(Clone)]
+pub enum RecUi {
+    Idle,
+    /// 0..1.
+    Recording(f32),
+    /// (gốc, đã đổi), 48 kHz mono.
+    Ready(Arc<[f32]>, Arc<[f32]>),
+}
+
+/// Nghe lại bản nào của lần thu thử.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Take {
+    Original,
+    Changed,
+}
 
 /// Việc đến từ ngoài cửa sổ (khay, phím tắt, phiên thứ hai).
 enum External {
     ToggleVoice,
     ToggleBypass,
+    StopAll,
+    Clip(u32),
     Favorite(usize),
     Open,
     Quit,
@@ -183,6 +231,7 @@ struct StartRequest {
     monitor: Option<String>,
     monitor_enabled: bool,
     mode: LatencyMode,
+    denoise: DenoiseEngine,
     params: ChainParams,
     bypass: bool,
 }
@@ -239,7 +288,7 @@ pub struct TimbreApp {
     tray: Option<Tray>,
     hotkeys: Option<Hotkeys>,
     /// Cảnh báo cạnh từng ô phím tắt (theo [`HotkeySlot::index`]).
-    pub hotkey_warn: [Option<&'static str>; 3],
+    hotkey_warn: HashMap<HotkeySlot, &'static str>,
     pub capturing: Option<HotkeySlot>,
     /// Ô phím tắt vừa sửa gần nhất (để cảnh báo trùng rơi vào ô mới sửa).
     last_edited: Option<HotkeySlot>,
@@ -251,10 +300,23 @@ pub struct TimbreApp {
     pub autostart_on: bool,
 
     pub sliders: Vec<(Knob, Entity<SliderState>)>,
+    /// Slider âm lượng của từng clip soundboard (theo id).
+    pub clip_sliders: Vec<(u32, Entity<SliderState>)>,
+    pub clip_states: HashMap<u32, ClipState>,
+    /// Clip đang phát trong mixer (cập nhật theo ring trả về của luồng audio).
+    pub clips_playing: HashSet<u32>,
+    /// Phát riêng ra tai nghe (tuỳ chọn "Phát cả vào tai nghe của tôi").
+    local_play: Vec<(u32, PlaybackHandle)>,
+    pub rec_ui: RecUi,
+    listening: Option<(Take, PlaybackHandle)>,
+    underrun: UnderrunWatch,
+    /// Bộ lọc Tốt đang tụt nhịp liên tục (máy yếu).
+    pub denoise_overloaded: bool,
     pub scroll_voice: ScrollHandle,
     pub scroll_mic: ScrollHandle,
     pub scroll_devices: ScrollHandle,
     pub scroll_settings: ScrollHandle,
+    pub scroll_soundboard: ScrollHandle,
     pub scroll_presets: ScrollHandle,
     _subs: Vec<Subscription>,
 }
@@ -311,7 +373,7 @@ impl TimbreApp {
             cable_demo: false,
             tray: None,
             hotkeys: None,
-            hotkey_warn: [None; 3],
+            hotkey_warn: HashMap::new(),
             capturing: None,
             last_edited: None,
             capture_focus: cx.focus_handle(),
@@ -320,10 +382,19 @@ impl TimbreApp {
             quitting: false,
             autostart_on: false,
             sliders: Vec::new(),
+            clip_sliders: Vec::new(),
+            clip_states: HashMap::new(),
+            clips_playing: HashSet::new(),
+            local_play: Vec::new(),
+            rec_ui: RecUi::Idle,
+            listening: None,
+            underrun: UnderrunWatch::default(),
+            denoise_overloaded: false,
             scroll_voice: ScrollHandle::new(),
             scroll_mic: ScrollHandle::new(),
             scroll_devices: ScrollHandle::new(),
             scroll_settings: ScrollHandle::new(),
+            scroll_soundboard: ScrollHandle::new(),
             scroll_presets: ScrollHandle::new(),
             _subs: Vec::new(),
         };
@@ -361,6 +432,7 @@ impl TimbreApp {
             this._subs.push(sub);
             this.sliders.push((knob, state));
         }
+        this.init_clips(cx);
 
         let size_sub = cx.observe_window_bounds(window, |this, window, _| {
             let s = window.bounds().size;
@@ -388,6 +460,9 @@ impl TimbreApp {
             this.meter_in.hold_db = -9.0;
             this.meter_out.level_db = -15.0;
             this.meter_out.hold_db = -5.0;
+        }
+        if this.demo {
+            crate::demo::apply_runtime(&mut this);
         }
         this.prune_favorites();
         this.setup_background(window, cx);
@@ -607,6 +682,17 @@ impl TimbreApp {
     pub fn set_denoise(&mut self, on: bool, cx: &mut Context<Self>) {
         self.settings.mic.denoise = on;
         self.mark_params();
+        cx.notify();
+    }
+
+    /// Nhẹ ↔ Tốt: độ trễ khác nhau nên phải dựng lại chuỗi (ở luồng nền, như lúc bật).
+    pub fn set_denoise_engine(&mut self, engine: DenoiseEngine, cx: &mut Context<Self>) {
+        if self.settings.denoise_engine == engine {
+            return;
+        }
+        self.settings.denoise_engine = engine;
+        self.save_soon();
+        self.restart_if_running(cx);
         cx.notify();
     }
 
@@ -1020,6 +1106,14 @@ impl TimbreApp {
         self.stats = None;
         self.cutoffs = (0.0, 0.0);
         self.calib = CalibUi::Idle;
+        self.underrun.reset();
+        self.denoise_overloaded = false;
+        // Session mới nghĩa là mixer mới: clip cũ không còn phát; lần thu dở dang mất theo.
+        self.clips_playing.clear();
+        self.local_play.clear();
+        if matches!(self.rec_ui, RecUi::Recording(_)) {
+            self.rec_ui = RecUi::Idle;
+        }
     }
 
     /// `Engine::drop` chờ luồng audio dừng hẳn: để luồng nền làm, UI không khựng.
@@ -1029,6 +1123,10 @@ impl TimbreApp {
 
     /// Đổi thiết bị / chế độ độ trễ / nghe lại khi đang bật: dựng lại engine với cài đặt mới.
     fn restart_if_running(&mut self, cx: &mut Context<Self>) {
+        // Chế độ minh hoạ giả lập "đang chạy" mà không có session: dựng lại sẽ mở mic thật.
+        if self.demo {
+            return;
+        }
         if let Some(ticket) = self.link.restart() {
             let old = self.session.take();
             self.reset_readouts();
@@ -1044,6 +1142,7 @@ impl TimbreApp {
             monitor: self.settings.monitor.clone(),
             monitor_enabled: self.settings.monitor_enabled,
             mode: self.settings.latency_mode,
+            denoise: self.settings.denoise_engine,
             params: self.merged(),
             bypass: self.bypass,
         }
@@ -1070,7 +1169,8 @@ impl TimbreApp {
                         monitor_enabled: req.monitor_enabled,
                         ..EngineConfig::default()
                     };
-                    let result = Session::start(config, req.mode, req.params, req.bypass);
+                    let result =
+                        Session::start(config, req.mode, req.denoise, req.params, req.bypass);
                     Started {
                         result,
                         inputs,
@@ -1496,13 +1596,26 @@ impl TimbreApp {
             HotkeySlot::ToggleBypass => h.toggle_bypass.clone(),
             HotkeySlot::Favorites if h.favorite_mods.is_empty() => String::new(),
             HotkeySlot::Favorites => texts::hotkey_favorites_value(&h.favorite_mods),
+            HotkeySlot::StopAll => h.stop_all.clone(),
+            HotkeySlot::Clip(id) => self
+                .settings
+                .soundboard
+                .clips
+                .iter()
+                .find(|c| c.id == id)
+                .map_or_else(String::new, |c| c.hotkey.clone()),
         }
+    }
+
+    /// Cảnh báo (trùng, thiếu phím bổ trợ…) đang hiện cạnh ô phím tắt này.
+    pub fn hotkey_warning(&self, slot: HotkeySlot) -> Option<&'static str> {
+        self.hotkey_warn.get(&slot).copied()
     }
 
     /// Đăng ký lại toàn bộ phím tắt theo cài đặt; lỗi/trùng ghi vào `hotkey_warn` để UI cảnh báo.
     fn apply_hotkeys(&mut self) {
         let Some(h) = &mut self.hotkeys else { return };
-        self.hotkey_warn = [None; 3];
+        self.hotkey_warn.clear();
         if self.capturing.is_some() {
             // Đang ghi tổ hợp mới: gỡ hết để OS không nuốt phím.
             h.set(&[]);
@@ -1522,24 +1635,28 @@ impl TimbreApp {
                 bindings.push((TAG_FAVORITE_BASE + n, c));
             }
         }
+        if let Some(c) = cfg.stop_all_chord() {
+            bindings.push((TAG_STOP_ALL, c));
+        }
+        for clip in &self.settings.soundboard.clips {
+            if let Some(c) = Chord::parse(&clip.hotkey) {
+                bindings.push((TAG_CLIP_BASE + clip.id as usize, c));
+            }
+        }
         // Tổ hợp trùng nhau: ô vừa sửa đăng ký sau cùng nên nó mới là ô bị cảnh báo.
         let edited = self.last_edited;
-        let slot_of = |tag: usize| match tag {
-            TAG_TOGGLE_VOICE => HotkeySlot::ToggleVoice,
-            TAG_TOGGLE_BYPASS => HotkeySlot::ToggleBypass,
-            _ => HotkeySlot::Favorites,
-        };
-        bindings.sort_by_key(|(tag, _)| Some(slot_of(*tag)) == edited);
+        bindings.sort_by_key(|(tag, _)| Some(slot_of_tag(*tag)) == edited);
         for (tag, result) in h.set(&bindings) {
             if result.is_err() {
-                self.hotkey_warn[slot_of(tag).index()] = Some(texts::t().hotkey_in_use);
+                self.hotkey_warn
+                    .insert(slot_of_tag(tag), texts::t().hotkey_in_use);
             }
         }
     }
 
     pub fn start_capture(&mut self, slot: HotkeySlot, window: &mut Window, cx: &mut Context<Self>) {
         self.capturing = Some(slot);
-        self.hotkey_warn[slot.index()] = None;
+        self.hotkey_warn.remove(&slot);
         self.apply_hotkeys();
         self.capture_focus.focus(window, cx);
         cx.notify();
@@ -1565,6 +1682,18 @@ impl TimbreApp {
             HotkeySlot::ToggleVoice => h.toggle_voice.clear(),
             HotkeySlot::ToggleBypass => h.toggle_bypass.clear(),
             HotkeySlot::Favorites => h.favorite_mods.clear(),
+            HotkeySlot::StopAll => h.stop_all.clear(),
+            HotkeySlot::Clip(id) => {
+                if let Some(c) = self
+                    .settings
+                    .soundboard
+                    .clips
+                    .iter_mut()
+                    .find(|c| c.id == id)
+                {
+                    c.hotkey.clear();
+                }
+            }
         }
         self.save_soon();
         self.apply_hotkeys();
@@ -1590,7 +1719,7 @@ impl TimbreApp {
             meta: m.platform,
         };
         let Some(chord) = Chord::new(mods, key) else {
-            self.hotkey_warn[slot.index()] = Some(texts::t().hotkey_needs_mod);
+            self.hotkey_warn.insert(slot, texts::t().hotkey_needs_mod);
             cx.notify();
             return;
         };
@@ -1598,9 +1727,21 @@ impl TimbreApp {
         match slot {
             HotkeySlot::ToggleVoice => h.toggle_voice = chord.to_string(),
             HotkeySlot::ToggleBypass => h.toggle_bypass = chord.to_string(),
+            HotkeySlot::StopAll => h.stop_all = chord.to_string(),
+            HotkeySlot::Clip(id) => {
+                if let Some(c) = self
+                    .settings
+                    .soundboard
+                    .clips
+                    .iter_mut()
+                    .find(|c| c.id == id)
+                {
+                    c.hotkey = chord.to_string();
+                }
+            }
             HotkeySlot::Favorites => {
                 if !matches!(key, Key::Digit(1..=9)) {
-                    self.hotkey_warn[slot.index()] = Some(texts::t().hotkey_needs_digit);
+                    self.hotkey_warn.insert(slot, texts::t().hotkey_needs_digit);
                     cx.notify();
                     return;
                 }
@@ -1646,6 +1787,9 @@ impl TimbreApp {
                 todo.push(match tag {
                     TAG_TOGGLE_VOICE => External::ToggleVoice,
                     TAG_TOGGLE_BYPASS => External::ToggleBypass,
+                    TAG_STOP_ALL => External::StopAll,
+                    // Tag clip phải bắt trước nhánh yêu thích (nhánh "còn lại").
+                    t if t >= TAG_CLIP_BASE => External::Clip((t - TAG_CLIP_BASE) as u32),
                     n => External::Favorite(n - TAG_FAVORITE_BASE),
                 });
             }
@@ -1664,6 +1808,8 @@ impl TimbreApp {
                     let on = !self.bypass;
                     self.set_bypass(on, cx);
                 }
+                External::StopAll => self.stop_all_clips(cx),
+                External::Clip(id) => self.toggle_clip(id, cx),
                 External::Favorite(n) => {
                     if let Some(id) = self.settings.favorites.get(n).cloned() {
                         self.select_preset(&id, window, cx);
@@ -1687,8 +1833,10 @@ impl TimbreApp {
             cx.notify();
         }
         if self.demo && crate::demo::scroll_to_bottom() {
-            // Chỉ để chụp màn hình phần cuối tab Cài đặt.
+            // Chỉ để chụp màn hình phần cuối của tab dài (Cài đặt, Làm rõ mic, Soundboard).
             self.scroll_settings.scroll_to_bottom();
+            self.scroll_mic.scroll_to_bottom();
+            self.scroll_soundboard.scroll_to_bottom();
             cx.notify();
         }
         self.poll_external(window, cx);
@@ -1700,6 +1848,9 @@ impl TimbreApp {
         }
         if let Some(t) = &self.tray {
             t.set_voice_on(self.link.wanted());
+        }
+        if self.reap_playback() {
+            cx.notify();
         }
 
         if self.session.is_some() {
@@ -1752,6 +1903,28 @@ impl TimbreApp {
         }
     }
 
+    /// Thu thử, clip soundboard đã xong, và cảnh báo lọc ồn Tốt quá tải: đọc từ session mỗi nhịp.
+    fn poll_session_extras(&mut self, _cx: &mut Context<Self>) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let Some(s) = &mut self.session else { return };
+        if matches!(self.rec_ui, RecUi::Recording(_)) {
+            if let Some((orig, changed)) = s.recorder.take() {
+                self.rec_ui = RecUi::Ready(orig, changed);
+            } else if s.recorder.busy() {
+                self.rec_ui = RecUi::Recording(s.recorder.progress());
+            } else {
+                self.rec_ui = RecUi::Idle;
+            }
+        }
+        for id in s.take_finished() {
+            self.clips_playing.remove(&id);
+        }
+        self.denoise_overloaded = self.settings.denoise_engine == DenoiseEngine::Strong
+            && self
+                .underrun
+                .observe(Instant::now(), s.status.denoise_underruns.load(Relaxed));
+    }
+
     fn tick_running(&mut self, dt: Duration, cx: &mut Context<Self>) {
         let merged = self.merged();
         let Some(s) = &mut self.session else { return };
@@ -1798,6 +1971,7 @@ impl TimbreApp {
             }
             _ => {}
         }
+        self.poll_session_extras(cx);
         self.cutoffs = cutoffs;
         self.stats = Some(stats);
         self.redraw(cx);
@@ -1808,7 +1982,24 @@ impl TimbreApp {
 mod tests {
     use gpui_kit::WindowAppearance;
 
-    use super::{Scheme, ThemePref, scheme_for};
+    use super::{
+        HotkeySlot, Scheme, TAG_CLIP_BASE, TAG_FAVORITE_BASE, TAG_STOP_ALL, TAG_TOGGLE_BYPASS,
+        TAG_TOGGLE_VOICE, ThemePref, scheme_for, slot_of_tag,
+    };
+
+    #[test]
+    fn hotkey_tags_map_to_their_own_slot() {
+        assert_eq!(slot_of_tag(TAG_TOGGLE_VOICE), HotkeySlot::ToggleVoice);
+        assert_eq!(slot_of_tag(TAG_TOGGLE_BYPASS), HotkeySlot::ToggleBypass);
+        assert_eq!(slot_of_tag(TAG_STOP_ALL), HotkeySlot::StopAll);
+        for n in 0..9 {
+            assert_eq!(slot_of_tag(TAG_FAVORITE_BASE + n), HotkeySlot::Favorites);
+        }
+        // Báo trùng của clip không được rơi nhầm vào ô Yêu thích.
+        assert_eq!(slot_of_tag(TAG_CLIP_BASE + 7), HotkeySlot::Clip(7));
+        assert_eq!(slot_of_tag(TAG_CLIP_BASE), HotkeySlot::Clip(0));
+        const { assert!(TAG_FAVORITE_BASE + 9 < TAG_CLIP_BASE) };
+    }
 
     #[test]
     fn explicit_theme_ignores_the_system() {

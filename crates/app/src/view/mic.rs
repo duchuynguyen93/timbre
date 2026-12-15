@@ -1,9 +1,8 @@
-//! Tab Mic không dây: trạng thái mic, Clear Mic, lọc ồn, hiệu chỉnh tự động, giải thích.
+//! Tab Làm rõ mic: trạng thái mic, Clear Mic, lọc ồn, hiệu chỉnh tự động, giải thích.
 
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use timbre_dsp::BandSource;
-use timbre_engine::looks_like_bluetooth_handsfree;
+use timbre_dsp::{BandSource, DenoiseEngine};
 use timbre_ui::theme::{self, Role, StyledExt};
 use timbre_ui::{
     Banner, BannerKind, Button, ButtonKind, Card, Chip, ChipKind, GainBars, Progress, Segmented,
@@ -12,6 +11,7 @@ use timbre_ui::{
 
 use crate::app::{CalibUi, TimbreApp};
 use crate::knobs::Knob;
+use crate::mic_info;
 use crate::texts;
 
 /// Hiệu chỉnh kẹp mỗi băng trong ±6 dB.
@@ -37,9 +37,24 @@ fn fact(label: &str, value: String) -> Div {
 }
 
 impl TimbreApp {
-    fn is_handsfree(&self) -> bool {
+    /// Tần số lấy mẫu gốc của mic đang dùng (0 = chưa biết).
+    fn native_rate(&self) -> u32 {
+        match (&self.stats, self.selected_input()) {
+            (Some(s), _) if s.input_rate > 0 => s.input_rate,
+            (_, Some(d)) => d.default_rate,
+            _ => 0,
+        }
+    }
+
+    /// Băng thông thực (kHz) nếu mic bị nén băng hẹp (quyết định thuần ở `mic_info`).
+    fn narrowband_khz(&self) -> Option<f32> {
+        mic_info::narrowband_khz(self.native_rate(), self.cutoffs.0, self.running())
+    }
+
+    /// Tên thiết bị thật sự nói là Bluetooth Hands-Free (mới được ghi "(Bluetooth)").
+    fn name_says_handsfree(&self) -> bool {
         self.selected_input()
-            .is_some_and(looks_like_bluetooth_handsfree)
+            .is_some_and(|d| mic_info::name_says_handsfree(&d.name))
     }
 
     fn mic_status_card(&self) -> impl IntoElement {
@@ -54,12 +69,8 @@ impl TimbreApp {
             },
             |d| d.name.clone(),
         );
-        let rate = match (&self.stats, dev) {
-            (Some(s), _) if s.input_rate > 0 => s.input_rate,
-            (_, Some(d)) => d.default_rate,
-            _ => 0,
-        };
-        let hfp = self.is_handsfree();
+        let rate = self.native_rate();
+        let narrow = self.narrowband_khz();
         let running = self.running();
         let (detected, used) = self.cutoffs;
         let detected_text = if running && detected > 0.0 {
@@ -99,10 +110,10 @@ impl TimbreApp {
                     .child(fact(texts::t().label_detected_cutoff, detected_text))
                     .child(fact(texts::t().label_used_cutoff, used_text)),
             );
-        if hfp {
+        if let Some(khz) = narrow {
             card = card.trailing(Chip::new(
                 ChipKind::Clear,
-                texts::bluetooth_card_line(rate as f32 / 2000.0),
+                texts::narrowband_card_line(khz, self.name_says_handsfree()),
             ));
         }
         card
@@ -159,6 +170,13 @@ impl TimbreApp {
 
     fn denoise_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let e = cx.entity();
+        let engine_e = cx.entity();
+        let engines = [DenoiseEngine::Light, DenoiseEngine::Strong];
+        let engine_idx = engines
+            .iter()
+            .position(|d| *d == self.settings.denoise_engine)
+            .unwrap_or(0);
+        let t = texts::t();
         Card::new(texts::t().card_denoise)
             .child(
                 SwitchRow::new(
@@ -170,6 +188,34 @@ impl TimbreApp {
                         }),
                 )
                 .hint(texts::t().denoise_hint),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S8)
+                    .py(theme::S4)
+                    .child(div().text_role(Role::Body).child(t.denoise_engine_label))
+                    .child(
+                        Segmented::new(
+                            "denoise-engine",
+                            vec![t.denoise_light.into(), t.denoise_strong.into()],
+                            engine_idx,
+                        )
+                        .height(theme::H30)
+                        .fill()
+                        .tint(theme::clear())
+                        .on_select(move |i, _, app| {
+                            engine_e
+                                .update(app, |this, cx| this.set_denoise_engine(engines[i], cx));
+                        }),
+                    )
+                    .child(div().text_role(Role::Caption).child(t.denoise_engine_hint))
+                    .children(self.denoise_overloaded.then(|| {
+                        div()
+                            .flex()
+                            .child(Chip::new(ChipKind::Warn, t.denoise_overload))
+                    })),
             )
             .child(self.param(Knob::DenoiseMix))
             .child(self.param(Knob::InputGain))
@@ -295,7 +341,9 @@ impl TimbreApp {
 
     pub(super) fn mic_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let e = cx.entity();
-        let suggest = self.is_handsfree() && !self.settings.mic.clear.enabled;
+        let suggest = self
+            .narrowband_khz()
+            .filter(|_| !self.settings.mic.clear.enabled);
         div()
             .id("mic-scroll")
             .size_full()
@@ -306,8 +354,8 @@ impl TimbreApp {
             .flex_col()
             .gap(theme::S16)
             .child(self.mic_status_card())
-            .children(suggest.then(|| {
-                Banner::new(BannerKind::Clear, texts::t().banner_suggest_clear)
+            .children(suggest.map(|khz| {
+                Banner::new(BannerKind::Clear, texts::banner_narrowband(khz))
                     .action(texts::t().banner_suggest_action, move |_, _, app| {
                         e.update(app, |this, cx| this.set_clear_enabled(true, cx))
                     })

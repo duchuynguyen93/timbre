@@ -12,11 +12,11 @@ use crate::settings::{LangPref, ThemePref};
 use crate::texts;
 
 impl TimbreApp {
-    fn hotkey_row(
+    pub(super) fn hotkey_row(
         &self,
         slot: HotkeySlot,
-        id: &'static str,
-        label: &'static str,
+        id: impl Into<ElementId>,
+        label: impl Into<SharedString>,
         cx: &mut Context<Self>,
     ) -> HotkeyField {
         let (open, clear) = (cx.entity(), cx.entity());
@@ -28,7 +28,7 @@ impl TimbreApp {
             } else {
                 HotkeyFieldState::Idle
             })
-            .warning(self.hotkey_warn[slot.index()])
+            .warning(self.hotkey_warning(slot))
             .on_click(move |window, app| {
                 open.update(app, |this, cx| this.start_capture(slot, window, cx));
             })
