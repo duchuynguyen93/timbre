@@ -10,6 +10,7 @@ Cách tổ chức học theo playbook Arke (chỉ học cách tổ chức, khôn
 | `crates/stretch` | `timbre-stretch` | Signalsmith Stretch (C++ header-only) qua FFI viết tay | — | không |
 | `crates/dsp` | `timbre-dsp` | DSP thuần: `VoiceChain`, preset, Clear Mic, hiệu chỉnh; không I/O | `timbre-stretch` | không |
 | `crates/engine` | `timbre-engine` | cpal: mic → `Processor` → cable (+ nghe lại); ring buffer, bù lệch đồng hồ, đo mức | — (qua trait `Processor`) | không |
+| `crates/platform` | `timbre-platform` | Mọi lời gọi hệ điều hành/mạng: tải + kiểm SHA-256 + giải nén gói VB-Cable (`cable`), mở bộ cài với UAC (`elevate`: Windows thật, OS khác bản đứng thế trả `Unsupported`), thư mục dữ liệu (`paths`) | — | không |
 | `crates/ui` | `timbre-ui` | Design system: token theo vai trò (`theme.rs`) + component dùng chung | GPUI | có |
 | `crates/app` | `timbre` | Library + bin: cửa sổ, ba tab, cài đặt, preset người dùng, nối engine ↔ UI | tất cả | có |
 | `crates/cli` | `timbre-cli` | Render WAV, liệt kê thiết bị, chạy live (không giao diện) | dsp, engine | không |
@@ -18,8 +19,9 @@ Chiều phụ thuộc (mũi tên = "phụ thuộc vào"):
 
 ```
 app ──► ui ──► gpui-kit
- │ └──► dsp ──► stretch
- └────► engine
+ │ ├──► dsp ──► stretch
+ │ └──► engine
+ └────► platform
 cli ──► dsp, engine
 ```
 
@@ -67,12 +69,23 @@ UI (render)  ◄── state ── TimbreApp ── tick(timer) ──► Sessi
 - Tham số gửi xuống = phần giọng của preset/chỉnh tay + phần mic (gain vào, lọc ồn, Clear Mic) là cài đặt riêng,
   không đổi khi chọn preset (`presets::merge`).
 
+## Cài mic ảo (một nút)
+
+`app/src/cable_install.rs` chạy `timbre_platform::cable::prepare` + `launch` trên một thread tên `cable-install`;
+tiến độ qua atomic, kết quả cuối qua channel. Timer của `TimbreApp` đọc (nhịp 100 ms khi đang chạy) rồi
+`cx.notify()`; `render` không gọi platform. Trạng thái: `CableUi` = Idle → Downloading → Launching → Launched | Failed.
+Nút chỉ hiện trên Windows (`cfg!(windows)`); macOS giữ ghi chú BlackHole. Banner "chưa có mic ảo" nhớ trạng thái
+đóng ở `settings.cable_banner_dismissed`. Test chạy thật mạng: `cargo test -p timbre-platform -- --ignored`.
+
+Windows chưa kiểm bằng `cargo check -p timbre-platform --target x86_64-pc-windows-msvc` ngay trên Mac được vì
+`aws-lc-sys` (rustls của `ureq`) cần C toolchain Windows; phần `elevate/windows.rs` kiểm riêng với `windows-sys`.
+
 ## Chế độ minh hoạ cho dev
 
 `TIMBRE_DEMO=1` dùng thiết bị và số đo giả (không mở mic, không ghi cài đặt) để chụp màn hình;
-`TIMBRE_TAB=voice|mic|devices` mở thẳng một tab. Xem `crates/app/src/demo.rs`.
+`TIMBRE_TAB=voice|mic|devices` mở thẳng một tab; `TIMBRE_DEMO_CABLE=missing|downloading|launched|failed|failed-hash|failed-uac`
+(cùng `TIMBRE_DEMO=1`) giả lập nhánh Windows chưa có VB-Cable, không tải thật. Xem `crates/app/src/demo.rs`.
 
 ## Chưa có (so với playbook)
 
-- Tầng `platform` riêng: Timbre chưa gọi API hệ điều hành ngoài cpal/`cx.open_url`, nên chưa cần.
 - Bản sáng của palette, locale tiếng Anh, `[workspace.lints]`/`clippy.toml`, CI chụp cửa sổ: chưa làm.

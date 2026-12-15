@@ -204,6 +204,42 @@ pub const CABLE_STEPS: [&str; 3] = [
 pub const CABLE_OPEN_BTN: &str = "Mở trang tải VB-Cable";
 pub const CABLE_URL: &str = "https://vb-audio.com/Cable/";
 pub const CABLE_MAC_NOTE: &str = "Trên macOS, BlackHole đóng vai trò tương tự VB-Cable.";
+pub const BLACKHOLE_BTN: &str = "Mở trang BlackHole";
+pub const BLACKHOLE_URL: &str = "https://existential.audio/blackhole/";
+
+// Cài mic ảo một nút (Windows)
+pub const CABLE_MISSING_SHORT: &str = "Chưa thấy mic ảo. Timbre cần VB-Audio Virtual Cable (miễn phí) để đưa giọng vào Discord, Zalo, game.";
+pub const CABLE_INSTALL_HINT: &str = "Timbre tải bộ cài chính thức của VB-Audio, kiểm tra rồi mở lên. Bạn tự bấm Install Driver trong cửa sổ của họ.";
+pub const CABLE_INSTALL_BTN: &str = "Cài mic ảo (VB-Cable)";
+pub const CABLE_RETRY_BTN: &str = "Thử lại";
+pub const CABLE_CANCEL_BTN: &str = "Huỷ";
+pub fn cable_downloading(done: u64, total: u64) -> String {
+    format!(
+        "Đang tải bộ cài chính thức của VB-Audio… {}%",
+        cable_percent(done, total)
+    )
+}
+/// Phần trăm đã tải, kẹp 0..=100.
+pub fn cable_percent(done: u64, total: u64) -> u32 {
+    if total == 0 {
+        return 0;
+    }
+    (done.min(total) * 100 / total) as u32
+}
+pub const CABLE_LAUNCHING: &str =
+    "Đang mở bộ cài của VB-Audio. Chọn Yes ở hộp xin quyền quản trị của Windows.";
+pub const CABLE_LAUNCHED: &str =
+    "Trong cửa sổ VB-Audio bấm Install Driver. Xong khởi động lại máy rồi mở lại Timbre.";
+pub const CABLE_FAIL_NETWORK: &str =
+    "Không tải được bộ cài (lỗi mạng). Kiểm tra kết nối rồi bấm Thử lại.";
+pub const CABLE_FAIL_HASH: &str = "File tải về không khớp bản đã kiểm tra nên Timbre không chạy nó. Bấm Thử lại, hoặc tải từ trang của VB-Audio.";
+pub const CABLE_FAIL_UAC: &str =
+    "Cần quyền quản trị để cài driver. Bấm Thử lại rồi chọn Yes ở hộp xin quyền.";
+pub const CABLE_FAIL_OTHER: &str =
+    "Không chuẩn bị được bộ cài. Bấm Thử lại, hoặc tải từ trang của VB-Audio.";
+pub const CABLE_CREDIT: &str = "VB-CABLE là phần mềm donationware của VB-Audio (vb-cable.com). Thấy hữu ích thì ủng hộ tác giả.";
+pub const BANNER_NO_CABLE: &str = "Chưa có mic ảo nên Discord/Zalo chưa nhận được giọng đã đổi.";
+pub const BANNER_NO_CABLE_ACTION: &str = "Cài ngay";
 
 // Thông báo
 pub const SETTINGS_SAVE_FAILED: &str =
@@ -234,5 +270,17 @@ pub fn engine_error(e: &EngineError) -> String {
             dev_kind(kind)
         ),
         EngineError::Resampler(_) | EngineError::HostThread(_) => ENGINE_BUSY.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod cable_tests {
+    use super::*;
+
+    #[test]
+    fn percent_is_clamped() {
+        assert_eq!(cable_percent(0, 0), 0);
+        assert_eq!(cable_percent(50, 100), 50);
+        assert_eq!(cable_percent(500, 100), 100);
     }
 }

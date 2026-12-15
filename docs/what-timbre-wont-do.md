@@ -10,12 +10,19 @@ Timbre đổi **chất giọng** (nam/nữ, trẻ/già, hiệu ứng), và để
 ## Tự viết driver mic ảo
 
 Ứng dụng người dùng không tạo được thiết bị thu âm trên Windows; cần driver kernel có chữ ký số. Timbre dùng
-**VB-Audio Virtual Cable** thay thế (bạn tự cài). Trên macOS tương đương là BlackHole.
+**VB-Audio Virtual Cable** thay thế. Trên macOS tương đương là BlackHole.
+
+## Cài VB-Cable im lặng, hoặc đóng gói VB-Cable vào bộ cài Timbre
+
+Nút "Cài mic ảo (VB-Cable)" chỉ tải gói chính thức của VB-Audio, kiểm SHA-256 rồi **mở bộ cài gốc của họ**; bạn
+tự bấm Install Driver. Timbre không truyền cờ cài im lặng (`-i`, `-h`...) hay tham số nào, không tự bấm thay bạn.
+Điều khoản VB-Cable cấm tích hợp nó vào quy trình cài của phần mềm khác khi chưa được tác giả đồng ý, nên Timbre
+cũng không nhét VB-Cable vào bộ cài Timbre. VB-CABLE là donationware: dùng thấy hữu ích thì ủng hộ VB-Audio.
 
 ## Tự nâng quyền quản trị
 
-Timbre chạy bằng quyền người dùng thường. Việc cần quyền quản trị (cài VB-Cable) bạn làm ngoài Timbre, từng
-bước, theo hướng dẫn trong tab Thiết bị.
+Timbre chạy bằng quyền người dùng thường và không bao giờ tự nâng quyền. Việc cần quyền quản trị (cài VB-Cable)
+chỉ xảy ra khi bạn bấm cài, qua hộp UAC của Windows, và chỉ áp cho bộ cài của VB-Audio chứ không phải Timbre.
 
 ## Khôi phục băng thông bị mất của mic Bluetooth
 

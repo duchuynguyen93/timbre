@@ -4,7 +4,8 @@ Hướng: **"phòng thu ban đêm"**. Nền graphite rất tối, bề mặt x�
 trạng thái), một màu nhấn cho giọng nói (san hô) và một màu riêng cho Clear Mic (xanh lam nhạt). Số liệu dùng
 font đơn cách. Mọi token nằm ở `crates/ui/src/theme.rs`; tài liệu này mô tả theo VAI TRÒ.
 
-Ảnh chụp: `docs/screenshots/tab-voice.png`, `tab-mic.png`, `tab-devices.png` (chụp bằng `TIMBRE_DEMO=1`).
+Ảnh chụp: `docs/screenshots/tab-voice.png`, `tab-mic.png`, `tab-devices.png` (chụp bằng `TIMBRE_DEMO=1`); trạng thái cài mic ảo: `cable-missing.png`, `cable-downloading.png`,
+`cable-launched.png`, `cable-failed.png`, `cable-banner.png` (thêm `TIMBRE_DEMO_CABLE=...`).
 
 ## Màu theo vai trò
 

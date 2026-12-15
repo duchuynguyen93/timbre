@@ -62,6 +62,8 @@ pub struct Settings {
     pub mic: MicSettings,
     /// Kích thước cửa sổ (px logic).
     pub window: Option<(f32, f32)>,
+    /// Đã đóng banner "chưa có mic ảo" ở đầu cửa sổ.
+    pub cable_banner_dismissed: bool,
 }
 
 impl Default for Settings {
@@ -76,6 +78,7 @@ impl Default for Settings {
             voice: ChainParams::default(),
             mic: MicSettings::default(),
             window: None,
+            cable_banner_dismissed: false,
         }
     }
 }

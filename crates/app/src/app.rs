@@ -17,6 +17,7 @@ use timbre_engine::{
 use timbre_ui::{db_from_peak, theme};
 
 use crate::bridge::Session;
+use crate::cable_install::{CableFail, CableJob, CableUi};
 use crate::files;
 use crate::knobs::{self, Knob};
 use crate::meters::MeterState;
@@ -32,6 +33,8 @@ const TICK_IDLE: Duration = Duration::from_millis(250);
 const SAVE_DELAY: Duration = Duration::from_millis(600);
 /// Thời gian chờ chuỗi DSP nhận lệnh hiệu chỉnh trước khi bỏ cuộc.
 const CALIBRATE_START_TIMEOUT: Duration = Duration::from_secs(2);
+/// Nhịp khi đang tải/mở bộ cài mic ảo (đủ mượt cho thanh tiến độ).
+const TICK_CABLE: Duration = Duration::from_millis(100);
 pub const CALIBRATE_SECONDS: f32 = 5.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -115,6 +118,12 @@ pub struct TimbreApp {
     pub inputs: Vec<DeviceInfo>,
     pub outputs: Vec<DeviceInfo>,
     pub calib: CalibUi,
+    /// Đã có kết quả liệt kê thiết bị đầu tiên (tránh banner "chưa có mic ảo" nháy lúc mở app).
+    pub devices_loaded: bool,
+    pub cable_ui: CableUi,
+    cable_job: Option<CableJob>,
+    /// Demo giả lập nhánh Windows (xem demo::cable_mode).
+    cable_demo: bool,
 
     pub sliders: Vec<(Knob, Entity<SliderState>)>,
     pub scroll_voice: ScrollHandle,
@@ -166,6 +175,10 @@ impl TimbreApp {
             inputs: Vec::new(),
             outputs: Vec::new(),
             calib: CalibUi::Idle,
+            devices_loaded: false,
+            cable_ui: CableUi::Idle,
+            cable_job: None,
+            cable_demo: false,
             sliders: Vec::new(),
             scroll_voice: ScrollHandle::new(),
             scroll_mic: ScrollHandle::new(),
@@ -176,6 +189,10 @@ impl TimbreApp {
 
         if this.demo {
             crate::demo::apply_settings(&mut this);
+            if let Some(ui) = crate::demo::cable_mode() {
+                this.cable_demo = true;
+                this.cable_ui = ui;
+            }
         }
         let merged = this.merged();
         for knob in knobs::ALL {
@@ -298,6 +315,20 @@ impl TimbreApp {
         find_virtual_cable(&self.outputs)
     }
 
+    /// Có nút "Cài mic ảo" không: chỉ Windows (demo giả lập được).
+    pub fn cable_install_supported(&self) -> bool {
+        cfg!(windows) || self.cable_demo
+    }
+
+    /// Banner đầu cửa sổ: chưa thấy cáp, cài được, chưa đóng, và không đang ở tab Thiết bị.
+    pub fn show_cable_banner(&self) -> bool {
+        self.devices_loaded
+            && self.cable().is_none()
+            && self.cable_install_supported()
+            && !self.settings.cable_banner_dismissed
+            && self.tab != Tab::Devices
+    }
+
     // ---- thay đổi state ------------------------------------------------------------------
 
     pub fn set_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
@@ -413,6 +444,40 @@ impl TimbreApp {
         cx.notify();
     }
 
+    pub fn dismiss_cable_banner(&mut self, cx: &mut Context<Self>) {
+        self.settings.cable_banner_dismissed = true;
+        self.save_soon();
+        cx.notify();
+    }
+
+    /// Bấm "Cài mic ảo": tải + kiểm + mở bộ cài gốc của VB-Audio trên thread nền.
+    pub fn install_cable(&mut self, cx: &mut Context<Self>) {
+        if self.demo || self.cable_job.is_some() || !self.cable_install_supported() {
+            return;
+        }
+        match CableJob::start() {
+            Ok(job) => {
+                self.cable_job = Some(job);
+                self.cable_ui = CableUi::Downloading {
+                    done: 0,
+                    total: timbre_platform::cable::PACK_SIZE,
+                };
+            }
+            Err(e) => {
+                log::warn!("không tạo được thread cài VB-Cable: {e}");
+                self.cable_ui = CableUi::Failed(CableFail::Other);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn cancel_cable_install(&mut self, cx: &mut Context<Self>) {
+        if let Some(job) = &self.cable_job {
+            job.cancel();
+        }
+        cx.notify();
+    }
+
     pub fn open_url(&self, cx: &mut Context<Self>, url: &str) {
         cx.open_url(url);
     }
@@ -421,7 +486,8 @@ impl TimbreApp {
 
     pub fn refresh_devices(&mut self, cx: &mut Context<Self>) {
         if self.demo {
-            (self.inputs, self.outputs) = crate::demo::devices();
+            (self.inputs, self.outputs) = crate::demo::devices(!self.cable_demo);
+            self.devices_loaded = true;
             cx.notify();
             return;
         }
@@ -433,6 +499,7 @@ impl TimbreApp {
             let _ = this.update(cx, |this, cx| {
                 this.inputs = ins;
                 this.outputs = outs;
+                this.devices_loaded = true;
                 cx.notify();
             });
         })
@@ -759,10 +826,26 @@ impl TimbreApp {
         if self.save_due.is_some_and(|t| now >= t) {
             self.save_now(cx);
         }
+        self.tick_cable(cx);
         if self.session.is_some() {
             TICK_RUNNING
+        } else if self.cable_job.is_some() {
+            TICK_CABLE
         } else {
             TICK_IDLE
+        }
+    }
+
+    /// Đọc tiến độ job cài mic ảo; xong thì bỏ job.
+    fn tick_cable(&mut self, cx: &mut Context<Self>) {
+        let Some(job) = &self.cable_job else { return };
+        let (ui, finished) = job.poll();
+        if finished {
+            self.cable_job = None;
+        }
+        if ui != self.cable_ui {
+            self.cable_ui = ui;
+            cx.notify();
         }
     }
 

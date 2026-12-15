@@ -16,11 +16,13 @@ Không có preset nhái giọng người thật. DSP (cao độ, formant, EQ) kh
 
 Windows không cho app thường tạo thiết bị thu âm, nên Timbre phát giọng ra **VB-Audio Virtual Cable**:
 
-1. Cài VB-Cable (miễn phí, cài riêng): https://vb-audio.com/Cable/
+1. Cài VB-Cable (miễn phí): trong Timbre, tab **Thiết bị** > **Cài mic ảo (VB-Cable)**. Timbre tải gói chính thức
+   của VB-Audio, kiểm SHA-256, rồi mở bộ cài gốc của họ (hộp UAC); bạn tự bấm **Install Driver** và khởi động lại
+   máy. Hoặc tự cài từ https://vb-audio.com/Cable/.
 2. Trong Timbre, chọn đầu ra là "CABLE Input".
 3. Trong Discord / Zalo / game, chọn mic là **"CABLE Output"**.
 
-Timbre không đóng gói VB-Cable.
+Timbre không đóng gói VB-Cable và không cài im lặng (điều khoản VB-Cable). VB-CABLE là donationware của VB-Audio.
 
 ## Vì sao mic Bluetooth nghe nghẹn
 

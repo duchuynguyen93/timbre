@@ -1,0 +1,25 @@
+[package]
+name = "timbre-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+dirs = "6"
+log = "0.4"
+sha2 = "0.11"
+thiserror = "2"
+ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"

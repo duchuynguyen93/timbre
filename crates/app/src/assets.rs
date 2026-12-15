@@ -17,6 +17,7 @@ icons!(
     "audio-lines",
     "bluetooth",
     "check",
+    "download",
     "ear",
     "external-link",
     "headphones",

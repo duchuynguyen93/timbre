@@ -163,6 +163,24 @@ impl TimbreApp {
         ))
     }
 
+    fn cable_banner(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if !self.show_cable_banner() {
+            return None;
+        }
+        let (go, close) = (cx.entity(), cx.entity());
+        Some(
+            div().px(theme::S24).pt(theme::S12).child(
+                Banner::new(BannerKind::Warn, texts::BANNER_NO_CABLE)
+                    .action(texts::BANNER_NO_CABLE_ACTION, move |_, _, app| {
+                        go.update(app, |this, cx| this.set_tab(Tab::Devices, cx));
+                    })
+                    .dismiss(move |_, _, app| {
+                        close.update(app, |this, cx| this.dismiss_cable_banner(cx));
+                    }),
+            ),
+        )
+    }
+
     fn dialog(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let e = cx.entity();
         let cancel = {
@@ -272,6 +290,7 @@ impl Render for TimbreApp {
             .child(self.title_bar())
             .child(self.top_bar(cx))
             .children(self.notice_banner(cx))
+            .children(self.cable_banner(cx))
             .child(self.tab_bar(cx))
             .child(div().flex_1().min_h_0().flex().flex_col().child(body))
             .children(self.dialog(cx))

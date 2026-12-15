@@ -4,6 +4,7 @@
 mod app;
 mod assets;
 mod bridge;
+mod cable_install;
 mod demo;
 mod files;
 mod knobs;

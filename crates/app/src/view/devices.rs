@@ -6,11 +6,30 @@ use timbre_dsp::LatencyMode;
 use timbre_engine::DeviceInfo;
 use timbre_ui::theme::{self, Role, StyledExt};
 use timbre_ui::{
-    Banner, BannerKind, Button, ButtonKind, Card, RadioList, RadioOption, Switch, SwitchRow,
+    Banner, BannerKind, Button, ButtonKind, Card, Progress, RadioList, RadioOption, Switch,
+    SwitchRow,
 };
 
 use crate::app::TimbreApp;
+use crate::cable_install::{CableFail, CableUi};
 use crate::texts;
+
+/// Nút mở trang tải tương ứng hệ điều hành: BlackHole trên macOS, VB-Cable còn lại.
+fn cable_page_label() -> &'static str {
+    if cfg!(target_os = "macos") {
+        texts::BLACKHOLE_BTN
+    } else {
+        texts::CABLE_OPEN_BTN
+    }
+}
+
+fn cable_page_url() -> &'static str {
+    if cfg!(target_os = "macos") {
+        texts::BLACKHOLE_URL
+    } else {
+        texts::CABLE_URL
+    }
+}
 
 const MODES: [(LatencyMode, &str, &str); 3] = [
     (
@@ -86,6 +105,106 @@ impl TimbreApp {
         ))
     }
 
+    /// Phần "chưa có mic ảo" trên Windows: nút cài một chạm + trạng thái từng bước.
+    fn cable_install_section(&self, card: Card, cx: &mut Context<Self>) -> Card {
+        let e = cx.entity();
+        let install = {
+            let e = e.clone();
+            move |label: &'static str| {
+                let e = e.clone();
+                Button::new("install-cable", label)
+                    .kind(ButtonKind::Primary)
+                    .icon("download")
+                    .on_click(move |_, _, app| e.update(app, |this, cx| this.install_cable(cx)))
+            }
+        };
+        let open_page = Button::new("open-cable", texts::CABLE_OPEN_BTN)
+            .kind(ButtonKind::Secondary)
+            .icon("external-link")
+            .on_click({
+                let e = e.clone();
+                move |_, _, app| e.update(app, |this, cx| this.open_url(cx, texts::CABLE_URL))
+            });
+        let body = |t: &'static str| div().text_role(Role::Body).child(t);
+        let buttons = |row: Vec<AnyElement>| {
+            div()
+                .pt(theme::S4)
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(theme::S8)
+                .children(row)
+        };
+        let card = match self.cable_ui {
+            CableUi::Idle => card
+                .child(body(texts::CABLE_MISSING_SHORT))
+                .child(
+                    div()
+                        .text_role(Role::Caption)
+                        .child(texts::CABLE_INSTALL_HINT),
+                )
+                .child(buttons(vec![
+                    install(texts::CABLE_INSTALL_BTN).into_any_element(),
+                ])),
+            CableUi::Downloading { done, total } => card
+                .child(body(texts::CABLE_MISSING_SHORT))
+                .child(Progress::new(
+                    done as f32 / total.max(1) as f32,
+                    theme::signal(),
+                ))
+                .child(
+                    div()
+                        .text_role(Role::Body)
+                        .child(texts::cable_downloading(done, total)),
+                )
+                .child(buttons(vec![
+                    Button::new("cancel-cable", texts::CABLE_CANCEL_BTN)
+                        .kind(ButtonKind::Secondary)
+                        .on_click({
+                            let e = e.clone();
+                            move |_, _, app| {
+                                e.update(app, |this, cx| this.cancel_cable_install(cx));
+                            }
+                        })
+                        .into_any_element(),
+                ])),
+            CableUi::Launching => card
+                .child(body(texts::CABLE_MISSING_SHORT))
+                .child(body(texts::CABLE_LAUNCHING)),
+            CableUi::Launched => card.child(body(texts::CABLE_LAUNCHED)).child(buttons(vec![
+                Button::new("refresh-cable", texts::BTN_REFRESH)
+                    .kind(ButtonKind::Primary)
+                    .icon("refresh-cw")
+                    .on_click({
+                        let e = e.clone();
+                        move |_, _, app| e.update(app, |this, cx| this.refresh_devices(cx))
+                    })
+                    .into_any_element(),
+            ])),
+            CableUi::Failed(why) => {
+                let text = match why {
+                    CableFail::Network => texts::CABLE_FAIL_NETWORK,
+                    CableFail::Mismatch => texts::CABLE_FAIL_HASH,
+                    CableFail::Declined => texts::CABLE_FAIL_UAC,
+                    CableFail::Other => texts::CABLE_FAIL_OTHER,
+                };
+                card.child(body(texts::CABLE_MISSING_SHORT))
+                    .child(Banner::new(BannerKind::Danger, text))
+                    .child(buttons(vec![
+                        install(texts::CABLE_RETRY_BTN).into_any_element(),
+                        open_page.into_any_element(),
+                    ]))
+            }
+        };
+        card.child(
+            div()
+                .pt(theme::S4)
+                .text_role(Role::Caption)
+                .text_color(theme::text_subtle())
+                .child(texts::CABLE_CREDIT),
+        )
+    }
+
     fn cable_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let e = cx.entity();
         let mut card = Card::new(texts::CARD_CABLE);
@@ -100,28 +219,35 @@ impl TimbreApp {
                     )
                     .child(div().text_role(Role::Body).child(texts::CABLE_FOUND_HOWTO));
             }
+            None if self.cable_install_supported() => {
+                card = self.cable_install_section(card, cx);
+            }
             None => {
                 card = card
                     .child(div().text_role(Role::Body).child(texts::CABLE_MISSING))
-                    .children(texts::CABLE_STEPS.iter().map(|s| {
-                        div()
-                            .text_role(Role::Body)
-                            .text_color(theme::text_muted())
-                            .child(*s)
+                    .children((!cfg!(target_os = "macos")).then(|| {
+                        div().flex().flex_col().gap(theme::S4).children(
+                            texts::CABLE_STEPS.iter().map(|s| {
+                                div()
+                                    .text_role(Role::Body)
+                                    .text_color(theme::text_muted())
+                                    .child(*s)
+                            }),
+                        )
                     }))
                     .child(
                         div().pt(theme::S4).child(
-                            Button::new("open-cable", texts::CABLE_OPEN_BTN)
+                            Button::new("open-cable", cable_page_label())
                                 .kind(ButtonKind::Primary)
                                 .icon("external-link")
                                 .on_click(move |_, _, app| {
-                                    e.update(app, |this, cx| this.open_url(cx, texts::CABLE_URL));
+                                    e.update(app, |this, cx| this.open_url(cx, cable_page_url()));
                                 }),
                         ),
                     );
             }
         }
-        if cfg!(target_os = "macos") {
+        if cfg!(target_os = "macos") && !self.cable_install_supported() {
             card = card.child(div().text_role(Role::Caption).child(texts::CABLE_MAC_NOTE));
         }
         card
