@@ -1,0 +1,11 @@
+[package]
+name = "timbre-stretch"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Signalsmith Stretch (C++, MIT) vendored, mono wrapper for pitch/formant shifting"
+
+[dependencies]
+
+[build-dependencies]
+cc = "1"

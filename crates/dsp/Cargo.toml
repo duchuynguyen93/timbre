@@ -1,0 +1,13 @@
+[package]
+name = "timbre-dsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Timbre voice chain: denoise, Clear Mic, pitch/formant, effects, presets (pure DSP, no I/O)"
+
+[dependencies]
+timbre-stretch = { path = "../stretch" }
+realfft = "3"
+nnnoiseless = { version = "0.5", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

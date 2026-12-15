@@ -1,0 +1,18 @@
+[package]
+name = "timbre-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Timbre command line: render WAV through voice presets, inspect latency"
+
+[[bin]]
+name = "timbre-cli"
+path = "src/main.rs"
+
+[dependencies]
+timbre-dsp = { path = "../dsp" }
+clap = { version = "4", features = ["derive"] }
+hound = "3.5"
+rubato = "5"
+# Adapter bắt buộc để đưa buffer vào rubato 5.
+audioadapter-buffers = "5"

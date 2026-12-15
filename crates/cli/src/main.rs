@@ -1,0 +1,240 @@
+//! timbre-cli: nghe thử preset bằng cách render WAV, đo độ trễ, xem số liệu.
+
+mod render;
+mod resample;
+mod stats;
+mod wavio;
+
+use clap::{Parser, Subcommand, ValueEnum};
+use std::path::{Path, PathBuf};
+use timbre_dsp::{
+    BandSource, ChainParams, ClearMicParams, LatencyMode, Preset, SAMPLE_RATE, VoiceChain,
+    builtin_presets,
+};
+
+#[derive(Parser)]
+#[command(
+    name = "timbre-cli",
+    about = "Timbre: render giọng qua preset, đo độ trễ"
+)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Liệt kê preset dựng sẵn.
+    Presets,
+    /// In độ trễ từng chế độ.
+    Latency,
+    /// Render một file WAV qua preset.
+    Render(RenderArgs),
+    /// Render mọi preset + cặp Clear Mic + từng chế độ độ trễ ra thư mục.
+    RenderAll { input: PathBuf, outdir: PathBuf },
+    /// Số liệu của một WAV (NaN, peak, RMS).
+    Stats { file: PathBuf },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum LatencyArg {
+    Low,
+    Balanced,
+    Quality,
+}
+
+impl From<LatencyArg> for LatencyMode {
+    fn from(l: LatencyArg) -> Self {
+        match l {
+            LatencyArg::Low => LatencyMode::Low,
+            LatencyArg::Balanced => LatencyMode::Balanced,
+            LatencyArg::Quality => LatencyMode::Quality,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum SourceArg {
+    Auto,
+    Narrow4k,
+    Wide8k,
+    Full,
+}
+
+#[derive(clap::Args)]
+struct RenderArgs {
+    input: PathBuf,
+    output: PathBuf,
+    /// id preset (xem `presets`); mặc định natural.
+    #[arg(long, default_value = "natural")]
+    preset: String,
+    #[arg(long)]
+    pitch: Option<f32>,
+    #[arg(long)]
+    formant: Option<f32>,
+    /// Bật Clear Mic.
+    #[arg(long)]
+    clear: bool,
+    #[arg(long, default_value_t = 0.8)]
+    clear_amount: f32,
+    #[arg(long, value_enum, default_value = "auto")]
+    clear_source: SourceArg,
+    /// Bật lọc ồn.
+    #[arg(long)]
+    denoise: bool,
+    #[arg(long)]
+    reverb: Option<f32>,
+    #[arg(long)]
+    input_gain: Option<f32>,
+    #[arg(long)]
+    output_gain: Option<f32>,
+    /// Mô phỏng mic Bluetooth: hạ xuống rate này (vd 8000, 16000) rồi lên lại 48 kHz.
+    #[arg(long)]
+    source_rate: Option<u32>,
+    #[arg(long, value_enum, default_value = "balanced")]
+    latency: LatencyArg,
+}
+
+fn find_preset(id: &str) -> Result<Preset, String> {
+    let all = builtin_presets();
+    all.iter().find(|p| p.id == id).cloned().ok_or_else(|| {
+        let ids: Vec<_> = all.iter().map(|p| p.id.as_str()).collect();
+        format!("không có preset '{id}'. Có: {}", ids.join(", "))
+    })
+}
+
+fn ms(samples: usize) -> f32 {
+    samples as f32 * 1000.0 / SAMPLE_RATE as f32
+}
+
+fn clear_params(source: BandSource, amount: f32) -> ClearMicParams {
+    ClearMicParams {
+        enabled: true,
+        source,
+        amount,
+        ..Default::default()
+    }
+}
+
+fn cmd_render(a: RenderArgs) -> Result<(), String> {
+    let mut p = find_preset(&a.preset)?.params;
+    if let Some(v) = a.pitch {
+        p.pitch_semitones = v;
+    }
+    if let Some(v) = a.formant {
+        p.formant_semitones = v;
+    }
+    if let Some(v) = a.reverb {
+        p.reverb_mix = v;
+    }
+    if let Some(v) = a.input_gain {
+        p.input_gain_db = v;
+    }
+    if let Some(v) = a.output_gain {
+        p.output_gain_db = v;
+    }
+    if a.denoise {
+        p.denoise = true;
+    }
+    if a.clear {
+        let src = match a.clear_source {
+            SourceArg::Auto => BandSource::Auto,
+            SourceArg::Narrow4k => BandSource::Narrow4k,
+            SourceArg::Wide8k => BandSource::Wide8k,
+            SourceArg::Full => BandSource::Full,
+        };
+        p.clear = clear_params(src, a.clear_amount);
+    }
+    let mut input = wavio::read_48k(&a.input)?;
+    let mut rate = SAMPLE_RATE;
+    if let Some(r) = a.source_rate {
+        input = render::degrade(&input, r)?;
+        rate = r;
+    }
+    let out = render::render(&input, p.clamped(), a.latency.into(), rate);
+    wavio::write_wav(&a.output, &out)?;
+    println!(
+        "đã ghi {} ({:.2} s)",
+        a.output.display(),
+        out.len() as f32 / SAMPLE_RATE as f32
+    );
+    Ok(())
+}
+
+fn cmd_render_all(input: &Path, outdir: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(outdir).map_err(|e| e.to_string())?;
+    let src = wavio::read_48k(input)?;
+    let write = |name: &str, x: &[f32]| -> Result<(), String> {
+        let path = outdir.join(name);
+        wavio::write_wav(&path, x)?;
+        println!("  {name}");
+        Ok(())
+    };
+
+    println!("preset ({} file):", builtin_presets().len());
+    for p in builtin_presets() {
+        let out = render::render(&src, p.params, LatencyMode::Balanced, SAMPLE_RATE);
+        write(&format!("{}.wav", p.id), &out)?;
+    }
+
+    println!("Clear Mic (mic Bluetooth giả lập):");
+    let natural = ChainParams::default();
+    for (rate, tag) in [(8_000u32, "bt8k"), (16_000, "bt16k")] {
+        let degraded = render::degrade(&src, rate)?;
+        let before = render::render(&degraded, natural, LatencyMode::Balanced, rate);
+        let after_params = ChainParams {
+            clear: clear_params(BandSource::Auto, 0.8),
+            ..natural
+        };
+        let after = render::render(&degraded, after_params, LatencyMode::Balanced, rate);
+        write(&format!("{tag}_before.wav"), &before)?;
+        write(&format!("{tag}_after.wav"), &after)?;
+    }
+
+    println!("chế độ độ trễ (preset female):");
+    let female = find_preset("female")?.params;
+    for (m, tag) in [
+        (LatencyMode::Low, "low"),
+        (LatencyMode::Balanced, "balanced"),
+        (LatencyMode::Quality, "quality"),
+    ] {
+        let out = render::render(&src, female, m, SAMPLE_RATE);
+        write(&format!("female_latency_{tag}.wav"), &out)?;
+    }
+    Ok(())
+}
+
+fn run() -> Result<(), String> {
+    match Cli::parse().cmd {
+        Cmd::Presets => {
+            for p in builtin_presets() {
+                println!("{:<18} {:<24} {:?}", p.id, p.name, p.group);
+            }
+            Ok(())
+        }
+        Cmd::Latency => {
+            for (m, name) in [
+                (LatencyMode::Low, "low"),
+                (LatencyMode::Balanced, "balanced"),
+                (LatencyMode::Quality, "quality"),
+            ] {
+                let n = VoiceChain::new(m).latency_samples();
+                println!(
+                    "{name:<9} {n:>6} mẫu = {:>6.1} ms (gồm 20 ms lọc ồn)",
+                    ms(n)
+                );
+            }
+            Ok(())
+        }
+        Cmd::Render(a) => cmd_render(a),
+        Cmd::RenderAll { input, outdir } => cmd_render_all(&input, &outdir),
+        Cmd::Stats { file } => stats::run(&file),
+    }
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("lỗi: {e}");
+        std::process::exit(1);
+    }
+}
