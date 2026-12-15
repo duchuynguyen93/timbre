@@ -1,4 +1,4 @@
-# Chụp cửa sổ thật của timbre.exe ở chế độ demo cho từng tab.
+﻿# Chụp cửa sổ thật của timbre.exe ở chế độ demo cho từng tab.
 # Chạy trên runner Windows có desktop tương tác:
 #   ./scripts/ci/window-shots.ps1 -Exe target/release/timbre.exe -OutDir shots
 param(
@@ -10,7 +10,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-Add-Type -ReferencedAssemblies System.Drawing, System.Drawing.Primitives, System.Threading.Thread, System.Runtime.InteropServices -TypeDefinition @"
+Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
 using System;
 using System.Collections.Generic;
 using System.Drawing;

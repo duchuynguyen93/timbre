@@ -21,7 +21,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo build -p timbre --release
       - name: Chụp cửa sổ từng tab
-        shell: pwsh
+        # Windows PowerShell 5.1 (.NET Framework): có sẵn System.Drawing.Bitmap, pwsh 7 thì không.
+        shell: powershell
         run: ./scripts/ci/window-shots.ps1 -Exe target/release/timbre.exe -OutDir shots
       - uses: actions/upload-artifact@v4
         if: always()
