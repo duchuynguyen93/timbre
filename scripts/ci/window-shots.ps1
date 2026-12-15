@@ -10,7 +10,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @"
+Add-Type -ReferencedAssemblies System.Drawing, System.Drawing.Primitives, System.Threading.Thread, System.Runtime.InteropServices -TypeDefinition @"
 using System;
 using System.Collections.Generic;
 using System.Drawing;
