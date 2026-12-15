@@ -265,16 +265,17 @@ mod tests {
 
     #[test]
     fn extension_is_forced() {
+        // So tên file và thư mục cha riêng: Windows ghép bằng `\`, Unix bằng `/`.
         let e = |s: &str| {
-            ensure_extension(PathBuf::from(s))
-                .to_string_lossy()
-                .into_owned()
+            let p = ensure_extension(PathBuf::from(s));
+            assert_eq!(p.parent(), Some(std::path::Path::new("/tmp")));
+            p.file_name().unwrap().to_string_lossy().into_owned()
         };
-        assert_eq!(e("/tmp/a.timbre.json"), "/tmp/a.timbre.json");
-        assert_eq!(e("/tmp/a.TIMBRE.JSON"), "/tmp/a.TIMBRE.JSON");
-        assert_eq!(e("/tmp/a.json"), "/tmp/a.timbre.json");
-        assert_eq!(e("/tmp/a"), "/tmp/a.timbre.json");
-        assert_eq!(e("/tmp/a.txt"), "/tmp/a.txt.timbre.json");
+        assert_eq!(e("/tmp/a.timbre.json"), "a.timbre.json");
+        assert_eq!(e("/tmp/a.TIMBRE.JSON"), "a.TIMBRE.JSON");
+        assert_eq!(e("/tmp/a.json"), "a.timbre.json");
+        assert_eq!(e("/tmp/a"), "a.timbre.json");
+        assert_eq!(e("/tmp/a.txt"), "a.txt.timbre.json");
         assert_eq!(suggested_file_name("a/b"), "a_b.timbre.json");
     }
 
