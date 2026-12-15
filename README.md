@@ -1,5 +1,7 @@
 # Timbre
 
+![Timbre chạy trên Windows (ảnh chụp tự động từ CI)](docs/screenshots/windows/voice.png)
+
 Timbre là app đổi giọng mic thời gian thực cho Windows (viết bằng Rust, giao diện GPUI). Giọng đã xử lý được phát ra một mic ảo để dùng trong Discord, Zalo, game...
 
 ## Tính năng
