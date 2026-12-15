@@ -6,8 +6,10 @@ license.workspace = true
 description = "Spike đổi giọng AI (RVC) qua onnxruntime — chưa gắn vào app"
 
 [dependencies]
-# Bản onnxruntime tải sẵn (feature mặc định `download-binaries`); Windows sau này bật `directml`.
-ort = "=2.0.0-rc.15"
+# Nạp onnxruntime (.dll/.dylib) lúc chạy thay vì link tĩnh: bản tĩnh dựng sẵn dùng CRT động (/MD),
+# xung đột với crt-static của Timbre trên Windows. Khi gắn vào app sẽ phát kèm onnxruntime.dll (DirectML).
+# Đường dẫn thư viện: biến môi trường ORT_DYLIB_PATH hoặc cạnh exe.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "ndarray", "api-31"] }
 realfft = "3"
 rtrb = "0.4"
 thiserror = "2"

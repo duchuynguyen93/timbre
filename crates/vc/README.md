@@ -82,3 +82,7 @@ Chỉ ô YIN + generator-nhẹ (chỉ đo ContentVec + f0) đạt, và nó KHÔN
 Chưa đo được nhiều luồng sạch. ContentVec là tầng nặng nhất (50–95 ms/khối), RMVPE ~36 ms phẳng, generator-cost 37–75 ms, YIN 2–5 ms.
 
 macOS: `build.rs` link `libclang_rt.osx.a` (bản ORT dựng sẵn cần `___isPlatformVersionAtLeast`).
+
+## Nạp onnxruntime
+
+Crate dùng `ort` với feature `load-dynamic`: onnxruntime được nạp lúc chạy (đặt `ORT_DYLIB_PATH` tới `onnxruntime.dll`/`libonnxruntime.dylib`, hoặc để cạnh exe). Lý do: bản link tĩnh dựng sẵn dùng CRT động (/MD), xung đột với crt-static của Timbre trên Windows (lỗi LNK2001 `__imp_strtol` trên CI).
