@@ -25,7 +25,7 @@ pub use devices::{
     DeviceInfo, find_virtual_cable, list_inputs, list_outputs, looks_like_bluetooth_handsfree,
 };
 pub use engine::{Engine, EngineConfig, EngineStats};
-pub use error::EngineError;
+pub use error::{DeviceCause, EngineError, classify};
 pub use playback::{ClipRenderer, PlaybackHandle, play_clip};
 
 /// Internal sample rate (mono `f32`) seen by the [`Processor`].

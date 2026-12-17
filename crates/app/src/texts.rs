@@ -8,7 +8,7 @@
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use timbre_dsp::{Preset, PresetGroup};
-use timbre_engine::EngineError;
+use timbre_engine::{DeviceCause, EngineError};
 
 use crate::settings::LangPref;
 use crate::soundboard::DecodeError;
@@ -270,6 +270,7 @@ strings! {
     rec_title: "Nghe thử giọng đã đổi", "Hear your changed voice";
     rec_btn: "Thu thử 5 giây", "Test record 5 s";
     rec_needs_engine: "Bật Đổi giọng ở trên rồi mới thu thử được.", "Turn the voice changer on above to record a test.";
+    err_log_hint: " Nhật ký: %LOCALAPPDATA%\\Timbre\\timbre.log", " Log: %LOCALAPPDATA%\\Timbre\\timbre.log";
     rec_recording: "Đang thu… hãy nói vài câu", "Recording… say a few sentences";
     rec_hear_original: "Nghe gốc", "Hear original";
     rec_hear_changed: "Nghe đã đổi", "Hear changed";
@@ -312,6 +313,32 @@ pub fn rec_countdown(left_secs: u32) -> String {
     match lang() {
         Lang::Vi => format!("Còn {left_secs} giây"),
         Lang::En => format!("{left_secs} s left"),
+    }
+}
+
+/// Vì sao bản đã đổi giống hệt bản gốc (để cảnh báo ở thẻ thu thử).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SameReason {
+    /// Đang bật "Nghe giọng gốc" (A/B).
+    Bypass,
+    /// Preset "Giọng gốc" chưa chỉnh gì.
+    NaturalPreset,
+}
+
+pub fn rec_same_hint(r: SameReason) -> &'static str {
+    match (r, lang()) {
+        (SameReason::NaturalPreset, Lang::Vi) => {
+            "Đang chọn “Giọng gốc” nên bản đã đổi chỉ khác ở lọc ồn/làm rõ mic. Chọn một preset như “Nam trầm” rồi thu lại để nghe khác biệt."
+        }
+        (SameReason::NaturalPreset, Lang::En) => {
+            "“Original voice” is selected, so the changed take only differs by noise removal/mic clarity. Pick a preset such as “Deep male” and record again to hear the change."
+        }
+        (SameReason::Bypass, Lang::Vi) => {
+            "Đang bật “Nghe giọng gốc (A/B)” (Ctrl+Alt+B) nên bản đã đổi giống hệt bản gốc. Tắt nó rồi thu lại."
+        }
+        (SameReason::Bypass, Lang::En) => {
+            "“Hear original (A/B)” (Ctrl+Alt+B) is on, so the changed take is identical. Turn it off and record again."
+        }
     }
 }
 
@@ -474,11 +501,67 @@ pub fn cable_percent(done: u64, total: u64) -> u32 {
 }
 
 fn dev_kind(kind: &str) -> &'static str {
-    match (kind == "input", lang()) {
-        (true, _) => "mic",
-        (false, Lang::Vi) => "đầu ra",
-        (false, Lang::En) => "output",
+    match (kind, lang()) {
+        ("input", _) => "mic",
+        ("playback", Lang::Vi) => "thiết bị nghe",
+        ("playback", Lang::En) => "listening device",
+        (_, Lang::Vi) => "đầu ra",
+        (_, Lang::En) => "output",
     }
+}
+
+/// Viết hoa chữ đầu (để đứng đầu câu).
+fn capitalize(s: &str) -> String {
+    let mut it = s.chars();
+    it.next()
+        .map(|c| c.to_uppercase().chain(it).collect())
+        .unwrap_or_default()
+}
+
+/// Lời báo gốc của backend cho người dùng gửi lại, cắt ở 160 ký tự.
+fn error_detail(reason: &str) -> String {
+    let short: String = reason.chars().take(160).collect();
+    match lang() {
+        Lang::Vi => format!(" Chi tiết: {short}"),
+        Lang::En => format!(" Details: {short}"),
+    }
+}
+
+/// Lỗi mở thiết bị theo nguyên nhân đoán được, kèm chi tiết + đường dẫn nhật ký.
+fn device_open_error(e: &EngineError, kind: &str, name: &str) -> String {
+    let lang = lang();
+    let main = match (e.cause(), lang) {
+        (DeviceCause::InUse, Lang::Vi) => format!(
+            "“{name}” đang bị một ứng dụng khác giữ độc quyền. Đóng ứng dụng đó, hoặc tắt độc quyền: Cài đặt âm thanh > thiết bị > Thuộc tính > Nâng cao > bỏ chọn “Cho phép ứng dụng nắm quyền điều khiển độc quyền”."
+        ),
+        (DeviceCause::InUse, Lang::En) => format!(
+            "Another app has exclusive control of “{name}”. Close it, or turn off exclusive mode: Sound settings > device > Properties > Advanced > untick “Allow applications to take exclusive control of this device”."
+        ),
+        (DeviceCause::AccessDenied, Lang::Vi) if kind == "input" => "Windows đang chặn quyền dùng micro. Vào Cài đặt > Quyền riêng tư và bảo mật > Micro, bật “Truy cập micro” VÀ “Cho phép ứng dụng máy tính truy cập micro” (Timbre là ứng dụng máy tính nên không có tên riêng trong danh sách ứng dụng Store).".to_owned(),
+        (DeviceCause::AccessDenied, Lang::En) if kind == "input" => "Windows is blocking microphone access. Go to Settings > Privacy & security > Microphone and turn on “Microphone access” AND “Let desktop apps access your microphone” (Timbre is a desktop app, so it isn't listed among Store apps).".to_owned(),
+        (DeviceCause::AccessDenied, Lang::Vi) => {
+            format!("Windows từ chối mở {} “{name}”.", dev_kind(kind))
+        }
+        (DeviceCause::AccessDenied, Lang::En) => {
+            format!("Windows denied access to the {} “{name}”.", dev_kind(kind))
+        }
+        (DeviceCause::Gone, Lang::Vi) => format!(
+            "{} “{name}” vừa bị ngắt hoặc kết nối lại (tai nghe không dây hay bị vậy). Đợi vài giây rồi bật lại.",
+            capitalize(dev_kind(kind))
+        ),
+        (DeviceCause::Gone, Lang::En) => format!(
+            "The {} “{name}” was just disconnected or reconnected (wireless headsets often do this). Wait a few seconds and turn it on again.",
+            dev_kind(kind)
+        ),
+        (DeviceCause::Other, Lang::Vi) => {
+            format!("Không mở được {} “{name}”.", dev_kind(kind))
+        }
+        (DeviceCause::Other, Lang::En) => {
+            format!("Couldn't open the {} “{name}”.", dev_kind(kind))
+        }
+    };
+    let detail = e.reason().map(error_detail).unwrap_or_default();
+    format!("{main}{detail}{}", t().err_log_hint)
 }
 
 /// Lỗi khởi động engine, đổi sang lời dễ hiểu (chi tiết kỹ thuật chỉ vào log).
@@ -508,16 +591,7 @@ pub fn engine_error(e: &EngineError) -> String {
         EngineError::DeviceConfig { kind, name, .. }
         | EngineError::UnsupportedFormat { kind, name, .. }
         | EngineError::BuildStream { kind, name, .. }
-        | EngineError::PlayStream { kind, name, .. } => match lang {
-            Lang::Vi => format!(
-                "Không mở được {} “{name}”. Có thể ứng dụng khác đang dùng độc quyền, hoặc Windows chưa cho phép ứng dụng truy cập micro (Cài đặt > Quyền riêng tư > Micro).",
-                dev_kind(kind)
-            ),
-            Lang::En => format!(
-                "Couldn't open {} “{name}”. Another app may be using it exclusively, or Windows hasn't allowed apps to access the microphone (Settings > Privacy > Microphone).",
-                dev_kind(kind)
-            ),
-        },
+        | EngineError::PlayStream { kind, name, .. } => device_open_error(e, kind, name),
         EngineError::Resampler(_) | EngineError::HostThread(_) => t().engine_busy.to_owned(),
     }
 }
@@ -671,6 +745,42 @@ pub fn update_up_to_date(ver: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn build_err(kind: &'static str, reason: &str) -> EngineError {
+        EngineError::BuildStream {
+            kind,
+            name: "Loa".into(),
+            reason: reason.into(),
+        }
+    }
+
+    #[test]
+    fn device_errors_by_cause() {
+        // Không đổi ngôn ngữ toàn cục (test chạy song song): kiểm cả hai bản bằng từ khoá.
+        {
+            let denied = "Access is denied. (0x80070005)";
+            let out = engine_error(&build_err("output", denied)).to_lowercase();
+            assert!(!out.contains("micro"), "{out}");
+            assert!(out.contains(&denied.to_lowercase()), "{out}");
+            assert!(out.contains("timbre.log"), "{out}");
+            let inp = engine_error(&build_err("input", denied));
+            assert!(
+                inp.contains("desktop apps") || inp.contains("ứng dụng máy tính"),
+                "{inp}"
+            );
+            let busy = engine_error(&build_err("input", "AUDCLNT_E_DEVICE_IN_USE 0x8889000a"));
+            assert!(
+                busy.contains("exclusive") || busy.contains("độc quyền"),
+                "{busy}"
+            );
+            let play = engine_error(&EngineError::PlayStream {
+                kind: "playback",
+                name: "Loa".into(),
+                reason: "x".repeat(500),
+            });
+            assert!(play.len() < 400, "{play}");
+        }
+    }
 
     #[test]
     fn percent_is_clamped() {

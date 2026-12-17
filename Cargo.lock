@@ -7681,6 +7681,7 @@ version = "0.1.0"
 dependencies = [
  "audioadapter-buffers",
  "cpal",
+ "log",
  "parking_lot",
  "rtrb",
  "rubato 5.1.1",

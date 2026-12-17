@@ -228,6 +228,13 @@ impl TimbreApp {
         let t = texts::t();
         let e = cx.entity();
         let running = self.running();
+        let same_hint = self.changed_equals_original().map(texts::rec_same_hint);
+        let hint_line = |h: &'static str| {
+            div()
+                .text_role(Role::Caption)
+                .text_color(theme::warn())
+                .child(h)
+        };
         let body = match &self.rec_ui {
             RecUi::Idle => {
                 let rec = e;
@@ -243,16 +250,18 @@ impl TimbreApp {
                 }
                 div()
                     .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(theme::S12)
-                    .child(btn)
-                    .children((!running).then(|| {
+                    .flex_col()
+                    .gap(theme::S8)
+                    .child(
                         div()
-                            .text_role(Role::Caption)
-                            .text_color(theme::warn())
-                            .child(t.rec_needs_engine)
-                    }))
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(theme::S12)
+                            .child(btn)
+                            .children((!running).then(|| hint_line(t.rec_needs_engine))),
+                    )
+                    .children(same_hint.map(hint_line))
             }
             RecUi::Recording(p) => {
                 let cancel = e;
@@ -286,7 +295,7 @@ impl TimbreApp {
                         })
                         .icon(if on { "x" } else { "headphones" })
                 };
-                div()
+                let row = div()
                     .flex()
                     .flex_row()
                     .flex_wrap()
@@ -320,7 +329,13 @@ impl TimbreApp {
                                 again.update(app, |this, cx| this.start_recording(cx));
                             }),
                     )
-                    .child(div().text_role(Role::Caption).child(t.rec_done_hint))
+                    .child(div().text_role(Role::Caption).child(t.rec_done_hint));
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(theme::S8)
+                    .child(row)
+                    .children(same_hint.map(hint_line))
             }
         };
         Card::new(t.rec_title).child(body)

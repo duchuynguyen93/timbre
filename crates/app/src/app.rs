@@ -532,6 +532,18 @@ impl TimbreApp {
             .is_some_and(|p| presets::is_modified(&self.voice, &p.params))
     }
 
+    /// Bản thu "đã đổi" có giống hệt bản gốc không, và vì sao (để cảnh báo ở thẻ thu thử).
+    pub fn changed_equals_original(&self) -> Option<texts::SameReason> {
+        if self.bypass {
+            Some(texts::SameReason::Bypass)
+        } else if self.settings.preset_id == crate::settings::DEFAULT_PRESET && !self.is_modified()
+        {
+            Some(texts::SameReason::NaturalPreset)
+        } else {
+            None
+        }
+    }
+
     /// Núm này đã khác preset gốc chưa (chỉ với núm giọng).
     pub fn knob_modified(&self, knob: Knob) -> bool {
         !knob.is_mic()

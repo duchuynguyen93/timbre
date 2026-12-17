@@ -16,3 +16,4 @@ rtrb = "0.4"
 # Không poison, không cần unwrap; chỉ dùng ngoài callback thời gian thực.
 parking_lot = "0.12"
 thiserror = "2"
+log = "0.4"

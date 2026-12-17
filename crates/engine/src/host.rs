@@ -36,10 +36,19 @@ pub(crate) fn open(dir: Direction, name: Option<&str>) -> Result<Opened, EngineE
         reason: e.to_string(),
     })?;
     let format = supported.sample_format();
+    let config = supported.config();
+    log::info!(
+        "mở {}: \"{}\", {} Hz, {} kênh, {:?}",
+        dir.label(),
+        dev_name,
+        config.sample_rate,
+        config.channels,
+        format
+    );
     Ok(Opened {
         device,
         name: dev_name,
-        config: supported.config(),
+        config,
         format,
     })
 }
