@@ -33,7 +33,7 @@ pub(crate) fn open(dir: Direction, name: Option<&str>) -> Result<Opened, EngineE
     let supported = default_config(&device, dir).map_err(|e| EngineError::DeviceConfig {
         kind: dir.label(),
         name: dev_name.clone(),
-        reason: e.to_string(),
+        reason: crate::error::backend_reason(&e),
     })?;
     let format = supported.sample_format();
     let config = supported.config();
@@ -91,7 +91,7 @@ where
         .map_err(|e| EngineError::BuildStream {
             kind: "input",
             name: o.name.clone(),
-            reason: e.to_string(),
+            reason: crate::error::backend_reason(&e),
         })
 }
 
@@ -154,7 +154,7 @@ where
         .map_err(|e| EngineError::BuildStream {
             kind: label,
             name: o.name.clone(),
-            reason: e.to_string(),
+            reason: crate::error::backend_reason(&e),
         })
 }
 
@@ -192,7 +192,7 @@ fn play(stream: &Stream, kind: &'static str, o: &Opened) -> Result<(), EngineErr
     stream.play().map_err(|e| EngineError::PlayStream {
         kind,
         name: o.name.clone(),
-        reason: e.to_string(),
+        reason: crate::error::backend_reason(&e),
     })
 }
 

@@ -49,22 +49,41 @@ pub enum DeviceCause {
     Other,
 }
 
+/// Lời báo của cpal kèm loại lỗi nó đã phân (vd "… [DeviceBusy]") để [`classify`] đọc được.
+/// Trên Windows cpal đổi HRESULT thành `io::Error` nên mã hiện dạng thập phân
+/// ("os error -2004287478"), không phải hex.
+pub(crate) fn backend_reason(e: &cpal::Error) -> String {
+    format!("{e} [{:?}]", e.kind())
+}
+
 /// Đoán nguyên nhân từ chuỗi lỗi của backend (không phân biệt hoa thường).
 pub fn classify(reason: &str) -> DeviceCause {
     let r = reason.to_lowercase();
     let has = |needles: &[&str]| needles.iter().any(|n| r.contains(n));
     // Từ chối quyền và độc quyền xét trước: "not available" quá chung chung.
     if has(&[
+        "[permissiondenied]",
         "0x80070005",
+        "-2147024891",
         "access is denied",
         "access denied",
         "permission",
     ]) {
         DeviceCause::AccessDenied
-    } else if has(&["0x8889000a", "in use", "exclusive"]) {
+    } else if has(&[
+        "[devicebusy]",
+        "0x8889000a",
+        "-2004287478",
+        "in use",
+        "exclusive",
+    ]) {
         DeviceCause::InUse
     } else if has(&[
+        "[devicenotavailable]",
+        "[streaminvalidated]",
+        "[devicechanged]",
         "0x88890004",
+        "-2004287484",
         "invalidated",
         "no longer available",
         "not available",
@@ -132,6 +151,27 @@ mod tests {
         assert_eq!(classify("no longer available"), DeviceCause::Gone);
         assert_eq!(classify("Not Found"), DeviceCause::Gone);
         assert_eq!(classify("something odd"), DeviceCause::Other);
+        // Dạng cpal thật trên Windows: io::Error thập phân + loại lỗi cpal.
+        assert_eq!(
+            classify("Failed to initialize audio client: (os error -2004287478) [DeviceBusy]"),
+            DeviceCause::InUse
+        );
+        assert_eq!(
+            classify(
+                "Failed to build audio client: Access is denied. (os error -2147024891) [BackendError]"
+            ),
+            DeviceCause::AccessDenied
+        );
+        assert_eq!(
+            classify("x (os error -2147024891)"),
+            DeviceCause::AccessDenied
+        );
+        assert_eq!(classify("x [DeviceNotAvailable]"), DeviceCause::Gone);
+        assert_eq!(classify("x (os error -2004287484)"), DeviceCause::Gone);
+        assert_eq!(
+            classify("Failed to build audio client: odd [BackendError]"),
+            DeviceCause::Other
+        );
     }
 
     #[test]

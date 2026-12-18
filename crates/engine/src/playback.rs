@@ -157,7 +157,7 @@ fn build_typed<T: SizedSample + Sample32>(
         .map_err(|e| EngineError::BuildStream {
             kind: "playback",
             name: o.name.clone(),
-            reason: e.to_string(),
+            reason: crate::error::backend_reason(&e),
         })
 }
 
@@ -184,7 +184,7 @@ fn build_stream(
     stream.play().map_err(|e| EngineError::PlayStream {
         kind: "playback",
         name: o.name.clone(),
-        reason: e.to_string(),
+        reason: crate::error::backend_reason(&e),
     })?;
     Ok(stream)
 }

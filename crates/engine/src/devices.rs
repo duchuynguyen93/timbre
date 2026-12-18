@@ -59,11 +59,33 @@ pub(crate) fn default_config(
     }
 }
 
+/// The default device resolved to the concrete endpoint it currently points at.
+///
+/// On WASAPI, cpal's default-device handle activates a "virtual default" audio client through
+/// `ActivateAudioInterfaceAsync`, which fails on some machines ("Failed to build/initialize audio
+/// client") where opening the same endpoint by its own handle works. Our own link state machine
+/// already restarts on device changes, so the virtual handle's auto-rerouting isn't needed.
+/// Falls back to the virtual handle when the endpoint can't be matched.
+fn concrete_default(host: &cpal::Host, dir: Direction) -> Option<cpal::Device> {
+    let default = default_device(host, dir)?;
+    let Ok(id) = default.id() else {
+        return Some(default);
+    };
+    Some(
+        devices(host, dir)
+            .into_iter()
+            .find(|d| d.id().ok().as_ref() == Some(&id))
+            .unwrap_or(default),
+    )
+}
+
 /// Finds a device by exact name, or the default one for `None`.
 pub(crate) fn pick(dir: Direction, name: Option<&str>) -> Result<cpal::Device, EngineError> {
     let host = cpal::default_host();
     match name {
-        None => default_device(&host, dir).ok_or_else(|| EngineError::NoDefaultDevice(dir.label())),
+        None => {
+            concrete_default(&host, dir).ok_or_else(|| EngineError::NoDefaultDevice(dir.label()))
+        }
         Some(wanted) => devices(&host, dir)
             .into_iter()
             .find(|d| device_name(d) == wanted)
