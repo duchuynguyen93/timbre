@@ -3,6 +3,7 @@
 
 mod app;
 mod assets;
+mod audition;
 mod bridge;
 mod cable_install;
 mod demo;
@@ -13,10 +14,12 @@ mod logging;
 mod meters;
 mod mic_info;
 mod presets;
+mod route;
 mod settings;
 mod soundboard;
 mod texts;
 mod transfer;
+mod update_install;
 mod view;
 
 #[cfg(test)]

@@ -11,7 +11,7 @@
 
 use std::time::{Duration, Instant};
 
-use timbre_engine::{DeviceInfo, find_virtual_cable};
+use timbre_engine::{DeviceInfo, find_virtual_cable, is_virtual_device};
 
 /// Dò thiết bị khi đang chờ: mỗi chừng này.
 pub const PROBE_EVERY: Duration = Duration::from_secs(2);
@@ -192,11 +192,16 @@ fn has(list: &[DeviceInfo], name: &str) -> bool {
     list.iter().any(|d| d.name == name)
 }
 
-/// Mọi thiết bị cần dùng đang có mặt (hoặc, với "mặc định", hệ thống có ít nhất một thiết bị).
+fn has_real(list: &[DeviceInfo]) -> bool {
+    list.iter().any(|d| !is_virtual_device(&d.name))
+}
+
+/// Mọi thiết bị cần dùng đang có mặt. "Mặc định" của mic và của nghe lại cần ít nhất một thiết bị THẬT
+/// (engine không bao giờ lặng lẽ thu từ mic ảo hay nghe lại qua cáp ảo); đầu ra chính chỉ cần có gì đó.
 pub fn devices_present(need: &Needed<'_>, inputs: &[DeviceInfo], outputs: &[DeviceInfo]) -> bool {
     let input_ok = match need.input {
         Some(name) => has(inputs, name),
-        None => !inputs.is_empty(),
+        None => has_real(inputs),
     };
     let output_ok = match need.output {
         Some(name) => has(outputs, name),
@@ -205,7 +210,7 @@ pub fn devices_present(need: &Needed<'_>, inputs: &[DeviceInfo], outputs: &[Devi
     let monitor_ok = !need.monitor_enabled
         || match need.monitor {
             Some(name) => has(outputs, name),
-            None => !outputs.is_empty(),
+            None => has_real(outputs),
         };
     input_ok && output_ok && monitor_ok
 }
@@ -377,6 +382,51 @@ mod tests {
             &[dev("Mic", true)],
             &[dev("Spk", true)]
         ));
+    }
+
+    #[test]
+    fn default_mic_needs_a_real_input() {
+        let need = Needed {
+            input: None,
+            output: None,
+            monitor: None,
+            monitor_enabled: false,
+        };
+        let outs = [dev("Spk", true)];
+        let cable_in = dev("CABLE Output (VB-Audio Virtual Cable)", true);
+        assert!(
+            !devices_present(&need, std::slice::from_ref(&cable_in), &outs),
+            "chỉ có mic ảo: chưa đủ"
+        );
+        assert!(devices_present(
+            &need,
+            &[cable_in, dev("USB Mic", false)],
+            &outs
+        ));
+        // Mic chọn đích danh là mic ảo vẫn được tôn trọng.
+        let named = Needed {
+            input: Some("CABLE Output (VB-Audio Virtual Cable)"),
+            ..need
+        };
+        assert!(devices_present(
+            &named,
+            &[dev("CABLE Output (VB-Audio Virtual Cable)", true)],
+            &outs
+        ));
+    }
+
+    #[test]
+    fn default_listening_needs_a_real_output() {
+        let need = Needed {
+            input: None,
+            output: None,
+            monitor: None,
+            monitor_enabled: true,
+        };
+        let ins = [dev("Mic", true)];
+        let cable = dev("CABLE Input (VB-Audio Virtual Cable)", true);
+        assert!(!devices_present(&need, &ins, std::slice::from_ref(&cable)));
+        assert!(devices_present(&need, &ins, &[cable, dev("Phones", false)]));
     }
 
     #[test]

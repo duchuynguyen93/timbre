@@ -65,6 +65,35 @@ impl UnderrunWatch {
     }
 }
 
+/// Đỉnh mic dưới mức này (~-70 dB) coi là im hoàn toàn.
+pub const SILENT_PEAK: f32 = 0.000_316;
+/// Im liên tục chừng này thì báo "mic không có tín hiệu" (cũng là thời gian chờ đầu phiên).
+pub const SILENT_FOR: Duration = Duration::from_secs(3);
+
+/// Theo dõi đỉnh mic mỗi nhịp: báo khi mic im hoàn toàn liên tục [`SILENT_FOR`]. Không báo trong
+/// vài giây đầu vì cần đủ chừng đó im lặng kể từ lúc bắt đầu quan sát.
+#[derive(Debug, Default)]
+pub struct SilenceWatch {
+    quiet_since: Option<Instant>,
+}
+
+impl SilenceWatch {
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Ghi nhận đỉnh mic (kể từ lần đọc trước) tại `now`. Trả `true` khi đang im quá lâu.
+    pub fn observe(&mut self, now: Instant, in_peak: f32) -> bool {
+        // NaN/âm vô lý coi như im; chỉ tiếng thật mới xoá.
+        if in_peak >= SILENT_PEAK {
+            self.quiet_since = None;
+            return false;
+        }
+        let since = *self.quiet_since.get_or_insert(now);
+        now.saturating_duration_since(since) >= SILENT_FOR
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,5 +186,38 @@ mod tests {
         assert!(w.overloaded());
         w.reset();
         assert!(!w.overloaded());
+    }
+
+    #[test]
+    fn silence_is_reported_only_after_three_continuous_seconds() {
+        let t0 = Instant::now();
+        let mut w = SilenceWatch::default();
+        assert!(!w.observe(t0, 0.0), "mới bắt đầu quan sát");
+        assert!(!w.observe(t0 + Duration::from_millis(2_900), 0.0));
+        assert!(w.observe(t0 + Duration::from_secs(3), 0.0));
+        assert!(w.observe(t0 + Duration::from_secs(9), 0.000_1));
+    }
+
+    #[test]
+    fn any_sound_clears_the_silence() {
+        let t0 = Instant::now();
+        let mut w = SilenceWatch::default();
+        w.observe(t0, 0.0);
+        assert!(w.observe(t0 + Duration::from_secs(4), 0.0));
+        assert!(!w.observe(t0 + Duration::from_secs(5), 0.01), "có tiếng");
+        assert!(
+            !w.observe(t0 + Duration::from_secs(6), 0.0),
+            "đếm lại từ đầu"
+        );
+        assert!(w.observe(t0 + Duration::from_secs(9), 0.0));
+    }
+
+    #[test]
+    fn silence_watch_reset_forgets_the_past() {
+        let t0 = Instant::now();
+        let mut w = SilenceWatch::default();
+        w.observe(t0, 0.0);
+        w.reset();
+        assert!(!w.observe(t0 + Duration::from_secs(10), 0.0));
     }
 }

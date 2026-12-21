@@ -104,6 +104,54 @@ jobs:
           if (-not (Test-Path "sign-out-setup\$name")) { Write-Error "signed $name missing"; exit 1 }
           Copy-Item "sign-out-setup\$name" "dist\$name" -Force
           Get-AuthenticodeSignature "dist\$name" | Format-List Status, StatusMessage
+      - name: Smoke test installer (silent install, relaunch, update over a running app)
+        run: |
+          # Không đặt TIMBRE_DEMO: chế độ minh hoạ bỏ qua mutex phiên duy nhất mà bộ cài chờ.
+          $setup = (Resolve-Path "dist\Timbre-${{ steps.version.outputs.ver }}-setup.exe").Path
+          $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          function Start-Setup {
+            # -PassThru + WaitForExit(ms), không dùng -Wait: -Wait chờ cả app mà bộ cài mở lại.
+            $p = Start-Process -FilePath $setup -ArgumentList $silent -PassThru
+            $null = $p.Handle  # giữ handle để ExitCode không bị rỗng
+            return $p
+          }
+          # Tên tiến trình đúng 'timbre' (không wildcard): file setup bắt đầu bằng "Timbre-".
+          function Find-Timbre([int[]]$except = @(), [int]$seconds = 20) {
+            $deadline = (Get-Date).AddSeconds($seconds)
+            do {
+              $found = Get-Process -Name timbre -ErrorAction SilentlyContinue |
+                Where-Object { $except -notcontains $_.Id } | Select-Object -First 1
+              if ($found) { return $found }
+              Start-Sleep -Milliseconds 500
+            } while ((Get-Date) -lt $deadline)
+            return $null
+          }
+          try {
+            # 1) Cài im lặng lần đầu: thoát 0 và app được mở (mục [Run] skipifnotsilent).
+            $p = Start-Setup
+            if (-not $p.WaitForExit(180000)) { throw "first silent install did not finish in 180 s" }
+            if ($p.ExitCode -ne 0) { throw "first silent install exit code $($p.ExitCode)" }
+            $app = Find-Timbre -seconds 30
+            if (-not $app) { throw "timbre did not start after the first install" }
+            $firstId = $app.Id
+            Write-Host "timbre running, pid $firstId"
+
+            # 2) Cài đè trong lúc app còn chạy: bộ cài phải CHỜ (InitializeSetup), không thoát sớm.
+            $p2 = Start-Setup
+            Start-Sleep -Seconds 3
+            if ($p2.HasExited) { throw "installer exited while Timbre was still running (code $($p2.ExitCode))" }
+            Stop-Process -Id $firstId -Force
+            if (-not $p2.WaitForExit(60000)) { throw "installer did not finish within 60 s after Timbre exited" }
+            if ($p2.ExitCode -ne 0) { throw "update install exit code $($p2.ExitCode)" }
+
+            # 3) Bản mới được mở lại (tiến trình khác).
+            $again = Find-Timbre -except @($firstId) -seconds 20
+            if (-not $again) { throw "timbre was not relaunched after the update" }
+            Write-Host "timbre relaunched, pid $($again.Id)"
+          }
+          finally {
+            Get-Process -Name timbre -ErrorAction SilentlyContinue | Stop-Process -Force
+          }
       - name: Portable zip
         run: |
           New-Item -ItemType Directory -Force dist

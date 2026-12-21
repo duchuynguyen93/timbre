@@ -4,13 +4,14 @@
 //! [`crate::elevate`]. Timbre không bao giờ chạy bộ cài im lặng và không đóng gói VB-Cable.
 
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
+use crate::download::{self, Limits, StreamError, to_hex};
 use crate::elevate;
 use crate::paths;
 
@@ -63,14 +64,6 @@ pub fn setup_name() -> &'static str {
     } else {
         "VBCABLE_Setup.exe"
     }
-}
-
-fn to_hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::new(), |mut s, b| {
-        let _ = write!(s, "{b:02x}");
-        s
-    })
 }
 
 /// Kiểm kích thước + SHA-256 của dữ liệu trong bộ nhớ.
@@ -126,79 +119,23 @@ fn download_from(
     progress: &dyn Fn(u64, u64),
     cancel: &AtomicBool,
 ) -> Result<(), CableError> {
-    if let Some(parent) = dest_zip.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let mut part_name = dest_zip.as_os_str().to_owned();
-    part_name.push(".part");
-    let part = PathBuf::from(part_name);
-
-    let result = stream_to(url, &part, progress, cancel);
-    match result {
-        Ok(()) => fs::rename(&part, dest_zip).map_err(CableError::from),
-        Err(e) => {
-            let _ = fs::remove_file(&part);
-            Err(e)
-        }
-    }
+    let limits = Limits {
+        max_bytes: MAX_DOWNLOAD,
+        fallback_total: PACK_SIZE,
+        global_timeout: Duration::from_secs(300),
+    };
+    download::download_to(url, dest_zip, limits, progress, cancel).map_err(CableError::from)
 }
 
-fn stream_to(
-    url: &str,
-    part: &Path,
-    progress: &dyn Fn(u64, u64),
-    cancel: &AtomicBool,
-) -> Result<(), CableError> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .user_agent(format!("Timbre/{}", env!("CARGO_PKG_VERSION")))
-        .timeout_connect(Some(Duration::from_secs(15)))
-        .timeout_per_read(Some(Duration::from_secs(20)))
-        .timeout_global(Some(Duration::from_secs(300)))
-        // native-tls: SChannel trên Windows, Security.framework trên macOS (không cần build C).
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .provider(ureq::tls::TlsProvider::NativeTls)
-                .build(),
-        )
-        .build()
-        .into();
-    let response = agent
-        .get(url)
-        .call()
-        .map_err(|e| CableError::Network(e.to_string()))?;
-    let total = response
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok());
-    if total.is_some_and(|t| t > MAX_DOWNLOAD) {
-        return Err(CableError::TooLarge);
+impl From<StreamError> for CableError {
+    fn from(e: StreamError) -> Self {
+        match e {
+            StreamError::Network(m) => Self::Network(m),
+            StreamError::TooLarge => Self::TooLarge,
+            StreamError::Cancelled => Self::Cancelled,
+            StreamError::Io(e) => Self::Io(e),
+        }
     }
-    let shown_total = total.unwrap_or(PACK_SIZE);
-    let mut body = response.into_body().into_reader();
-    let mut out = File::create(part)?;
-    let mut buf = [0u8; 16 * 1024];
-    let mut done: u64 = 0;
-    progress(0, shown_total);
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(CableError::Cancelled);
-        }
-        let n = body
-            .read(&mut buf)
-            .map_err(|e| CableError::Network(e.to_string()))?;
-        if n == 0 {
-            break;
-        }
-        done += n as u64;
-        if done > MAX_DOWNLOAD {
-            return Err(CableError::TooLarge);
-        }
-        out.write_all(&buf[..n])?;
-        progress(done, shown_total.max(done));
-    }
-    out.sync_all()?;
-    Ok(())
 }
 
 /// Giải nén ĐỦ mọi file vào `dir` (xoá thư mục cũ trước) rồi trả đường dẫn bộ cài đúng kiến trúc.
@@ -271,6 +208,8 @@ pub fn launch(setup: &Path) -> Result<(), CableError> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
     use super::*;
 
     fn build_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {

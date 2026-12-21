@@ -1,5 +1,11 @@
 # Timbre
 
+**[Tải về bản mới nhất](https://github.com/duchuynguyen93/timbre/releases/latest)** (`Timbre-x.y.z-setup.exe`)
+
+1. Tải `Timbre-x.y.z-setup.exe` ở trang trên rồi chạy. Bộ cài không cần quyền quản trị.
+2. Windows SmartScreen có thể cảnh báo vì file chưa ký số: bấm **More info** rồi **Run anyway**.
+3. Từ các lần sau, khi có bản mới Timbre hiện banner: bấm **Cập nhật** là xong (tự tải, kiểm SHA-256, cài và mở lại).
+
 ![Timbre chạy trên Windows (ảnh chụp tự động từ CI)](docs/screenshots/windows/voice.png)
 
 Timbre là app đổi giọng mic thời gian thực cho Windows (viết bằng Rust, giao diện GPUI). Giọng đã xử lý được phát ra một mic ảo để dùng trong Discord, Zalo, game...

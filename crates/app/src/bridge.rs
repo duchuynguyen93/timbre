@@ -55,9 +55,8 @@ impl Processor for ChainProcessor {
             self.chain.warm_up();
             self.warmed = true;
         }
-        self.rec.begin(buf, self.chain.latency_samples());
+        self.rec.record(buf);
         self.chain.process(buf);
-        self.rec.end(buf);
         // Soundboard cộng SAU chuỗi: clip không bị đổi giọng.
         self.mixer.mix(buf);
     }
@@ -191,9 +190,9 @@ mod tests {
         assert_eq!(back.pop().map(|r| r.id).ok(), Some(3));
     }
 
-    /// Thu thử ghi bản gốc (mic) và bản sau chuỗi, đều đủ 5 s.
+    /// Thu thử ghi bản gốc (mic) đủ 5 s.
     #[test]
-    fn recording_captures_original_and_processed() {
+    fn recording_captures_the_original() {
         let (mut p, _back, rec) = processor();
         let mut warm = [0.0f32; 512];
         p.process(&mut warm);
@@ -208,11 +207,91 @@ mod tests {
             t += 480;
             assert!(t < recorder::REC_FRAMES + 48_000, "không bao giờ xong");
         }
-        let (orig, proc) = rec.take().unwrap();
+        let orig = rec.take().unwrap();
         assert_eq!(orig.len(), recorder::REC_FRAMES);
-        assert_eq!(proc.len(), recorder::REC_FRAMES);
-        let peak = |v: &[f32]| v.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-        assert!((peak(&orig) - 0.3).abs() < 0.01, "{}", peak(&orig));
-        assert!(peak(&proc) > 0.01);
+        let peak = orig.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+        assert!((peak - 0.3).abs() < 0.01, "{peak}");
+    }
+
+    /// Chu kỳ cơ bản (mẫu) bằng tự tương quan, tín hiệu xung tuần hoàn.
+    fn period(x: &[f32]) -> usize {
+        let n = x.len() - 800;
+        let r = |lag: usize| -> f32 { (0..n).map(|i| x[i] * x[i + lag]).sum() };
+        let rs: Vec<f32> = (100..800).map(r).collect();
+        let peak = rs.iter().copied().fold(f32::MIN, f32::max);
+        let at = (1..rs.len() - 1)
+            .find(|&i| rs[i] >= 0.85 * peak && rs[i] >= rs[i - 1] && rs[i] >= rs[i + 1])
+            .unwrap();
+        100 + at
+    }
+
+    /// Đúng đường của app: chạy "Giọng gốc", đổi preset GIỮA CHỪNG bằng lệnh, rồi thu thử.
+    /// Bản đã đổi phải trầm hơn bản gốc đúng số bán cung, ở mọi chế độ và bộ lọc ồn.
+    #[test]
+    fn preset_change_while_running_is_heard_in_the_recording() {
+        let deep = timbre_dsp::builtin_presets()
+            .into_iter()
+            .find(|p| p.id == "male_deep")
+            .unwrap()
+            .params;
+        for mode in [
+            LatencyMode::Low,
+            LatencyMode::Balanced,
+            LatencyMode::Quality,
+        ] {
+            for denoise in [DenoiseEngine::Light, DenoiseEngine::Strong] {
+                let mut chain = VoiceChain::with_denoise(mode, denoise);
+                chain.command(ChainCommand::SetParams(ChainParams::default()));
+                chain.command(ChainCommand::SetBypass(false));
+                let (mixer, _back) = Mixer::new();
+                let (_rec, writer) = recorder::recorder();
+                let mut p = ChainProcessor::new(chain, mixer, writer);
+                let mut t = 0usize;
+                // Giọng tổng hợp 200 Hz (chu kỳ 240 mẫu): tổng hài giảm dần.
+                let mut feed = |p: &mut ChainProcessor| {
+                    let mut buf = [0.0f32; 480];
+                    for (i, s) in buf.iter_mut().enumerate() {
+                        let ph = (t + i) as f32 * std::f32::consts::TAU * 200.0 / 48_000.0;
+                        *s = (1..=12)
+                            .map(|h| (h as f32 * ph).sin() / h as f32)
+                            .sum::<f32>()
+                            * 0.15;
+                    }
+                    p.process(&mut buf);
+                    t += 480;
+                };
+                for _ in 0..50 {
+                    feed(&mut p);
+                }
+                p.command(BridgeCommand::Chain(ChainCommand::SetParams(deep)));
+                for _ in 0..50 {
+                    feed(&mut p);
+                }
+                // Thu đầu ra của chuỗi trực tiếp: preset đổi giữa chừng phải nghe thấy ở đầu ra.
+                let mut orig = Vec::new();
+                let mut proc = Vec::new();
+                for _ in 0..(5 * 48_000 / 480) {
+                    let mut buf = [0.0f32; 480];
+                    for (i, s) in buf.iter_mut().enumerate() {
+                        let ph = (t + i) as f32 * std::f32::consts::TAU * 200.0 / 48_000.0;
+                        *s = (1..=12)
+                            .map(|h| (h as f32 * ph).sin() / h as f32)
+                            .sum::<f32>()
+                            * 0.15;
+                    }
+                    orig.extend_from_slice(&buf);
+                    p.process(&mut buf);
+                    proc.extend_from_slice(&buf);
+                    t += 480;
+                }
+                let mid = 96_000..110_000;
+                let ratio = period(&proc[mid.clone()]) as f32 / period(&orig[mid]) as f32;
+                let want = 2f32.powf(4.0 / 12.0);
+                assert!(
+                    (ratio / want - 1.0).abs() < 0.05,
+                    "{mode:?}/{denoise:?}: tỉ lệ chu kỳ {ratio:.3}, mong {want:.3}"
+                );
+            }
+        }
     }
 }

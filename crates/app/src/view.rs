@@ -18,6 +18,16 @@ use timbre_ui::{
 use crate::app::{DialogState, NoticeKind, Tab, TimbreApp};
 use crate::link::Phase;
 use crate::texts;
+use crate::update_install::{UpdateFail, UpdateUi};
+
+/// Câu hướng dẫn theo lý do tải/cài bản mới thất bại.
+fn update_fail_text(why: UpdateFail) -> &'static str {
+    match why {
+        UpdateFail::Network => texts::t().update_fail_network,
+        UpdateFail::Mismatch => texts::t().update_fail_hash,
+        UpdateFail::Other => texts::t().update_fail_other,
+    }
+}
 
 /// Rộng của rãnh đồng hồ mức trên thanh trên cùng.
 const METER_TRACK_W: f32 = 180.0;
@@ -190,21 +200,54 @@ impl TimbreApp {
 
     fn update_banner(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let release = self.update.as_ref()?;
-        let (open, skip, close) = (cx.entity(), cx.entity(), cx.entity());
-        Some(
-            div().px(theme::S24).pt(theme::S12).child(
-                Banner::new(BannerKind::Clear, texts::update_banner(&release.version))
-                    .action(texts::t().btn_view_update, move |_, _, app| {
+        let t = texts::t();
+        let ver = release.version.as_str();
+        let e = cx.entity();
+        let banner = match self.update_ui {
+            UpdateUi::Downloading { done, total } => Banner::new(
+                BannerKind::Clear,
+                texts::update_downloading(ver, done, total),
+            )
+            .action(t.dlg_cancel, move |_, _, app| {
+                e.update(app, |this, cx| this.cancel_update(cx));
+            }),
+            UpdateUi::Installing => Banner::new(BannerKind::Clear, t.update_installing),
+            UpdateUi::Failed(why) => {
+                let (retry, open, close) = (e.clone(), e.clone(), e);
+                Banner::new(BannerKind::Danger, update_fail_text(why))
+                    .action(t.btn_update_retry, move |_, _, app| {
+                        retry.update(app, |this, cx| this.start_update(cx));
+                    })
+                    .action2(t.btn_update_open_page, move |_, _, app| {
                         open.update(app, |this, cx| this.open_update_page(cx));
                     })
-                    .action2(texts::t().btn_skip_update, move |_, _, app| {
+                    .dismiss(move |_, _, app| {
+                        close.update(app, |this, cx| this.dismiss_update(cx));
+                    })
+            }
+            UpdateUi::Idle => {
+                let (go, skip, close) = (e.clone(), e.clone(), e);
+                let banner = Banner::new(BannerKind::Clear, texts::update_banner(ver));
+                // Cập nhật một nút khi tải được bộ cài; không thì mở trang tải như trước.
+                let banner = if self.update_install_supported() {
+                    banner.action(t.btn_update_now, move |_, _, app| {
+                        go.update(app, |this, cx| this.start_update(cx));
+                    })
+                } else {
+                    banner.action(t.btn_view_update, move |_, _, app| {
+                        go.update(app, |this, cx| this.open_update_page(cx));
+                    })
+                };
+                banner
+                    .action2(t.btn_skip_update, move |_, _, app| {
                         skip.update(app, |this, cx| this.skip_update(cx));
                     })
                     .dismiss(move |_, _, app| {
                         close.update(app, |this, cx| this.dismiss_update(cx));
-                    }),
-            ),
-        )
+                    })
+            }
+        };
+        Some(div().px(theme::S24).pt(theme::S12).child(banner))
     }
 
     fn cable_banner(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {

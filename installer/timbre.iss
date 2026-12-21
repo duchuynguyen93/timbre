@@ -20,6 +20,8 @@ OutputBaseFilename=Timbre-{#AppVersion}-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+; Cua so Timbre chi an xuong khay khi bam X nen Restart Manager khong dong duoc app: tu cho o InitializeSetup.
+CloseApplications=no
 ; Trang cuối nhắc cài VB-Audio Virtual Cable (không đóng gói kèm).
 InfoAfterFile=cable-note.txt
 
@@ -39,3 +41,47 @@ Name: "{autodesktop}\Timbre"; Filename: "{app}\timbre.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\timbre.exe"; Description: "{cm:LaunchProgram,Timbre}"; Flags: nowait postinstall skipifsilent
+; Cap nhat im lang (tu Timbre): mo lai app sau khi cai xong. Cai co giao dien thi dung muc o tren.
+Filename: "{app}\timbre.exe"; Flags: nowait skipifnotsilent
+
+[Code]
+const
+  MutexName = 'Local\Timbre.SingleInstance';
+  WaitMs = 20000;
+
+function TimbreRunning(): Boolean;
+begin
+  Result := CheckForMutexes(MutexName);
+end;
+
+{ Cap nhat tu Timbre: app vua duoc yeu cau thoat, doi toi 20 s cho no tha mutex roi moi ghi de.
+  Het gio ma van chay thi dung han (khong cai de nua voi). Cai co giao dien thi hoi ngay. }
+function InitializeSetup(): Boolean;
+var
+  Waited: Integer;
+begin
+  Result := True;
+  if WizardSilent then
+  begin
+    Waited := 0;
+    while TimbreRunning() and (Waited < WaitMs) do
+    begin
+      Sleep(200);
+      Waited := Waited + 200;
+    end;
+    if TimbreRunning() then
+      Result := False;
+  end
+  else
+  begin
+    while TimbreRunning() do
+    begin
+      if MsgBox('Timbre is still running. Quit it from the tray icon (right-click > Quit), then click Retry.',
+        mbInformation, MB_RETRYCANCEL) = IDCANCEL then
+      begin
+        Result := False;
+        Exit;
+      end;
+    end;
+  end;
+end;

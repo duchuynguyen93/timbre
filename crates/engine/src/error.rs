@@ -5,6 +5,10 @@
 pub enum EngineError {
     #[error("no default {0} audio device")]
     NoDefaultDevice(&'static str),
+    #[error("only virtual audio inputs exist (e.g. CABLE Output); no real microphone")]
+    NoRealInput,
+    #[error("only virtual audio outputs exist; no real headphones or speakers")]
+    NoRealOutput,
     #[error("{kind} device not found: \"{name}\"")]
     DeviceNotFound { kind: &'static str, name: String },
     #[error("cannot query the {kind} device \"{name}\": {reason}")]

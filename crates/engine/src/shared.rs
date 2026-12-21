@@ -3,6 +3,8 @@
 //! stream error callbacks and from `stats()`.
 
 use parking_lot::Mutex;
+
+use crate::engine::Route;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 /// `f32` stored in an `AtomicU32`.
@@ -53,6 +55,8 @@ pub struct Shared {
     pub monitor_rate: AtomicU32,
     pub running: AtomicBool,
     pub error: Mutex<Option<String>>,
+    /// Real devices opened; written once by the host thread before streaming starts.
+    pub route: Mutex<Route>,
 }
 
 impl Shared {

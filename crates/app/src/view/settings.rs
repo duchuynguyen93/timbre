@@ -4,12 +4,14 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use timbre_ui::theme::{self, Role, StyledExt};
 use timbre_ui::{
-    Button, Card, FieldRow, HotkeyField, HotkeyFieldState, Segmented, Switch, SwitchRow,
+    Button, ButtonKind, Card, FieldRow, HotkeyField, HotkeyFieldState, Progress, Segmented, Switch,
+    SwitchRow,
 };
 
 use crate::app::{HotkeySlot, TimbreApp, UpdateStatus};
 use crate::settings::{LangPref, ThemePref};
 use crate::texts;
+use crate::update_install::{UpdateFail, UpdateUi};
 
 impl TimbreApp {
     pub(super) fn hotkey_row(
@@ -81,14 +83,47 @@ impl TimbreApp {
 
     fn updates_card(&self, cx: &mut Context<Self>) -> Card {
         let t = texts::t();
-        let (auto, check) = (cx.entity(), cx.entity());
+        let (auto, check, go, open) = (cx.entity(), cx.entity(), cx.entity(), cx.entity());
         let current = env!("CARGO_PKG_VERSION");
-        let status = match (&self.update_status, &self.update) {
-            (UpdateStatus::Checking, _) => t.update_checking.to_owned(),
-            (UpdateStatus::Failed, _) => t.update_failed.to_owned(),
-            (_, Some(r)) => texts::update_banner(&r.version),
-            (UpdateStatus::UpToDate, None) => texts::update_up_to_date(current),
-            (UpdateStatus::Idle, None) => texts::version_line(current),
+        let version = self.update.as_ref().map(|r| r.version.as_str());
+        let status = match (&self.update_ui, version) {
+            (UpdateUi::Downloading { done, total }, Some(v)) => {
+                texts::update_downloading(v, *done, *total)
+            }
+            (UpdateUi::Installing, _) => t.update_installing.to_owned(),
+            (UpdateUi::Failed(why), _) => match why {
+                UpdateFail::Network => t.update_fail_network,
+                UpdateFail::Mismatch => t.update_fail_hash,
+                UpdateFail::Other => t.update_fail_other,
+            }
+            .to_owned(),
+            _ => match (&self.update_status, version) {
+                (UpdateStatus::Checking, _) => t.update_checking.to_owned(),
+                (UpdateStatus::Failed, _) => t.update_failed.to_owned(),
+                (_, Some(v)) => texts::update_banner(v),
+                (UpdateStatus::UpToDate, None) => texts::update_up_to_date(current),
+                (UpdateStatus::Idle, None) => texts::version_line(current),
+            },
+        };
+        let busy = self.update_busy();
+        let failed = matches!(self.update_ui, UpdateUi::Failed(_));
+        let install_button = if !self.update_install_supported() {
+            Button::new("view-update", t.btn_view_update)
+                .icon("external-link")
+                .on_click(move |_, _, app| open.update(app, |this, cx| this.open_update_page(cx)))
+        } else {
+            Button::new(
+                "start-update",
+                if failed {
+                    t.btn_update_retry
+                } else {
+                    t.btn_update_now
+                },
+            )
+            .kind(ButtonKind::Primary)
+            .icon("download")
+            .disabled(busy)
+            .on_click(move |_, _, app| go.update(app, |this, cx| this.start_update(cx)))
         };
         Card::new(t.card_updates)
             .child(
@@ -106,16 +141,18 @@ impl TimbreApp {
                 div()
                     .flex()
                     .flex_row()
+                    .flex_wrap()
                     .items_center()
                     .gap(theme::S12)
                     .child(
                         Button::new("check-update", t.btn_check_now)
                             .icon("refresh-cw")
-                            .disabled(self.update_status == UpdateStatus::Checking)
+                            .disabled(self.update_status == UpdateStatus::Checking || busy)
                             .on_click(move |_, _, app| {
                                 check.update(app, |this, cx| this.check_updates_now(cx));
                             }),
                     )
+                    .children(version.map(|_| install_button))
                     .child(
                         div()
                             .flex_1()
@@ -124,6 +161,13 @@ impl TimbreApp {
                             .child(status),
                     ),
             )
+            .children(match self.update_ui {
+                UpdateUi::Downloading { done, total } => Some(Progress::new(
+                    done as f32 / total.max(1) as f32,
+                    theme::signal(),
+                )),
+                _ => None,
+            })
     }
 
     pub(super) fn settings_page(&self, cx: &mut Context<Self>) -> impl IntoElement {

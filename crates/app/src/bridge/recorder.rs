@@ -1,6 +1,7 @@
-//! Thu thử 5 giây: ghi đồng thời bản GỐC (trước chuỗi) và bản ĐÃ ĐỔI (sau chuỗi, trước soundboard).
+//! Thu thử 5 giây: chỉ ghi bản GỐC (mic, trước chuỗi). Bản "đã đổi" được dựng lúc nghe bằng preset đang
+//! chọn (xem `audition`), nên không cần ghi bản sau chuỗi.
 //!
-//! Hai bộ đệm cấp phát sẵn lúc dựng session, luồng audio chỉ ghi vào bằng store atomic (không
+//! Bộ đệm cấp phát sẵn lúc dựng session, luồng audio chỉ ghi vào bằng store atomic (không
 //! cấp phát, không khoá). Quy trình trạng thái: `Idle → Armed (UI) → Recording (audio) → Done (audio)
 //! → Idle (UI lấy dữ liệu)`. Số đếm do luồng audio đặt lại khi nhận `Armed` nên UI không bao giờ
 //! tranh ghi với nó.
@@ -24,9 +25,7 @@ const DONE: u8 = 3;
 
 struct Shared {
     orig: Box<[AtomicU32]>,
-    proc: Box<[AtomicU32]>,
     orig_n: AtomicUsize,
-    proc_n: AtomicUsize,
     state: AtomicU8,
 }
 
@@ -48,9 +47,6 @@ fn load(src: &[AtomicU32]) -> Arc<[f32]> {
         .collect()
 }
 
-/// Kết quả một lần thu: (gốc, đã đổi), 48 kHz mono.
-pub type Take = (Arc<[f32]>, Arc<[f32]>);
-
 /// Đầu UI: bật thu, xem tiến độ, lấy kết quả.
 #[derive(Clone)]
 pub struct Recorder {
@@ -62,16 +58,12 @@ pub struct RecWriter {
     shared: Arc<Shared>,
     /// Đã nhận `Armed` và đang ghi lần này.
     active: bool,
-    /// Số mẫu đầu của bản đã đổi còn phải bỏ (độ trễ chuỗi) để hai bản cùng nội dung.
-    skip_left: usize,
 }
 
 pub fn recorder() -> (Recorder, RecWriter) {
     let shared = Arc::new(Shared {
         orig: buffer(),
-        proc: buffer(),
         orig_n: AtomicUsize::new(0),
-        proc_n: AtomicUsize::new(0),
         state: AtomicU8::new(IDLE),
     });
     (
@@ -81,7 +73,6 @@ pub fn recorder() -> (Recorder, RecWriter) {
         RecWriter {
             shared,
             active: false,
-            skip_left: 0,
         },
     )
 }
@@ -113,25 +104,23 @@ impl Recorder {
         self.shared.state.store(IDLE, Release);
     }
 
-    /// Lấy (gốc, đã đổi) khi đã xong; sau đó về rảnh. Chỉ UI gọi.
-    pub fn take(&self) -> Option<Take> {
+    /// Lấy bản gốc (48 kHz mono) khi đã xong; sau đó về rảnh. Chỉ UI gọi.
+    pub fn take(&self) -> Option<Arc<[f32]>> {
         if self.shared.state.load(Acquire) != DONE {
             return None;
         }
-        let out = (load(&self.shared.orig), load(&self.shared.proc));
+        let out = load(&self.shared.orig);
         self.shared.state.store(IDLE, Release);
         Some(out)
     }
 }
 
 impl RecWriter {
-    /// Trước chuỗi: ghi bản gốc. `latency`: độ trễ chuỗi (mẫu).
-    pub fn begin(&mut self, input: &[f32], latency: usize) {
+    /// Trước chuỗi: ghi bản gốc.
+    pub fn record(&mut self, input: &[f32]) {
         match self.shared.state.load(Acquire) {
             ARMED => {
                 self.shared.orig_n.store(0, Relaxed);
-                self.shared.proc_n.store(0, Relaxed);
-                self.skip_left = latency;
                 self.active = true;
                 self.shared.state.store(RECORDING, Release);
             }
@@ -144,18 +133,6 @@ impl RecWriter {
         let at = self.shared.orig_n.load(Relaxed);
         let n = store(&self.shared.orig, at, input);
         self.shared.orig_n.store(at + n, Release);
-    }
-
-    /// Sau chuỗi (trước soundboard): ghi bản đã đổi, bỏ phần trễ đầu.
-    pub fn end(&mut self, output: &[f32]) {
-        if !self.active {
-            return;
-        }
-        let skip = self.skip_left.min(output.len());
-        self.skip_left -= skip;
-        let at = self.shared.proc_n.load(Relaxed);
-        let n = store(&self.shared.proc, at, &output[skip..]);
-        self.shared.proc_n.store(at + n, Release);
         if at + n >= REC_FRAMES {
             // Bị huỷ giữa chừng (state = Idle) thì không bật lại thành Done.
             let _ = self
@@ -171,24 +148,14 @@ impl RecWriter {
 mod tests {
     use super::*;
 
-    fn run(w: &mut RecWriter, latency: usize, blocks: usize, block: usize) {
-        let mut t = 0usize;
+    fn run(w: &mut RecWriter, start: usize, blocks: usize, block: usize) -> usize {
+        let mut t = start;
         for _ in 0..blocks {
             let input: Vec<f32> = (t..t + block).map(|i| i as f32).collect();
-            w.begin(&input, latency);
-            // "Chuỗi" giả: trễ đúng `latency` mẫu (mẫu i ra ở thời điểm i + latency).
-            let out: Vec<f32> = (t..t + block)
-                .map(|i| {
-                    if i >= latency {
-                        (i - latency) as f32
-                    } else {
-                        -1.0
-                    }
-                })
-                .collect();
-            w.end(&out);
+            w.record(&input);
             t += block;
         }
+        t
     }
 
     #[test]
@@ -201,35 +168,24 @@ mod tests {
     }
 
     #[test]
-    fn records_both_streams_aligned_for_5_seconds() {
+    fn records_the_original_for_5_seconds() {
         let (r, mut w) = recorder();
         assert!(r.arm());
         assert!(!r.arm(), "đang thu thì không arm lại");
         assert!(r.busy());
-        let latency = 2880;
         // Chưa đủ 5 s: chưa xong, tiến độ tăng.
-        run(&mut w, latency, 250, 480);
+        let mut t = run(&mut w, 0, 250, 480);
         assert!(r.busy());
         let p = r.progress();
         assert!((0.4..0.6).contains(&p), "{p}");
         assert!(r.take().is_none());
-        // Phần còn lại (cộng đuôi trễ) → Done.
-        let mut w2 = w;
-        let mut t = 250 * 480usize;
         while r.busy() {
-            let input: Vec<f32> = (t..t + 480).map(|i| i as f32).collect();
-            w2.begin(&input, latency);
-            let out: Vec<f32> = (t..t + 480).map(|i| (i - latency) as f32).collect();
-            w2.end(&out);
-            t += 480;
+            t = run(&mut w, t, 1, 480);
         }
-        let (orig, proc) = r.take().unwrap();
-        assert_eq!((orig.len(), proc.len()), (REC_FRAMES, REC_FRAMES));
-        // Cùng nội dung: mẫu k của hai bản tương ứng nhau.
+        let orig = r.take().unwrap();
+        assert_eq!(orig.len(), REC_FRAMES);
         assert_eq!(orig[0], 0.0);
-        assert_eq!(proc[0], 0.0);
         assert_eq!(orig[REC_FRAMES - 1], (REC_FRAMES - 1) as f32);
-        assert_eq!(proc[REC_FRAMES - 1], (REC_FRAMES - 1) as f32);
         assert_eq!(r.progress(), 0.0);
         // Lấy xong thì rảnh, thu lại được.
         assert!(r.arm());

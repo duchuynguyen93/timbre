@@ -10,7 +10,7 @@ Cách tổ chức học theo playbook Arke (chỉ học cách tổ chức, khôn
 | `crates/stretch` | `timbre-stretch` | Signalsmith Stretch (C++ header-only) qua FFI viết tay | — | không |
 | `crates/dsp` | `timbre-dsp` | DSP thuần: `VoiceChain`, preset, Clear Mic, hiệu chỉnh; không I/O | `timbre-stretch` | không |
 | `crates/engine` | `timbre-engine` | cpal: mic → `Processor` → cable (+ nghe lại); ring buffer, bù lệch đồng hồ, đo mức | — (qua trait `Processor`) | không |
-| `crates/platform` | `timbre-platform` | Mọi lời gọi hệ điều hành/mạng: tải + kiểm SHA-256 + giải nén gói VB-Cable (`cable`), mở bộ cài với UAC (`elevate`), khay hệ thống (`tray`, crate `tray-icon`), phím tắt toàn cục (`hotkey`, crate `global-hotkey`; kiểu `Chord` parse/format thuần), shortcut khởi động cùng Windows (`autostart`), một phiên duy nhất (`instance`), ẩn/hiện cửa sổ chính (`main_window`), thư mục dữ liệu (`paths`), kiểm tra bản mới trên GitHub Releases (`update`: một GET, so x.y.z, parse JSON thuần có test). Mỗi mục là facade + bản thật + `unported.rs` cho OS chưa port (`tray`/`hotkey` có bản thật cả macOS để dev) | — | không |
+| `crates/platform` | `timbre-platform` | Mọi lời gọi hệ điều hành/mạng: tải + kiểm SHA-256 + giải nén gói VB-Cable (`cable`), mở bộ cài với UAC (`elevate`), khay hệ thống (`tray`, crate `tray-icon`), phím tắt toàn cục (`hotkey`, crate `global-hotkey`; kiểu `Chord` parse/format thuần), shortcut khởi động cùng Windows (`autostart`), một phiên duy nhất (`instance`), ẩn/hiện cửa sổ chính (`main_window`), thư mục dữ liệu (`paths`), kiểm tra bản mới trên GitHub Releases + tải/kiểm SHA-256/chạy bộ cài khi người dùng bấm "Cập nhật" (`update`: một GET, so x.y.z, parse JSON thuần có test; tải qua `download` dùng chung với `cable`). Mỗi mục là facade + bản thật + `unported.rs` cho OS chưa port (`tray`/`hotkey` có bản thật cả macOS để dev) | — | không |
 | `crates/ui` | `timbre-ui` | Design system: token theo vai trò (`theme.rs`) + component dùng chung | GPUI | có |
 | `crates/app` | `timbre` | Library + bin: cửa sổ, năm tab (Giọng, Làm rõ mic, Soundboard, Thiết bị, Cài đặt), cài đặt, preset người dùng, nối engine ↔ UI | tất cả | có |
 | `crates/cli` | `timbre-cli` | Render WAV, liệt kê thiết bị, chạy live (không giao diện) | dsp, engine | không |
@@ -181,13 +181,22 @@ Windows chưa kiểm bằng `cargo check -p timbre-platform --target x86_64-pc-w
   `background_executor`. Nhập: từ chối > 64 KB, sai format, version mới hơn; `clamped()` + bỏ phần mic; trùng tên
   thì thêm " (2)"; lỗi từng file là một banner riêng (`TimbreApp::notices`), không chặn file khác.
 - **Bản mới**: `platform::update` (xem bảng crate); app kiểm sau 10 s rồi mỗi 24 h nếu bật "Tự kiểm tra bản mới",
-  có nút "Kiểm tra ngay". Có bản mới → banner (Xem bản mới = `cx.open_url`, Bỏ qua bản này = lưu vào settings).
-  Không tải/cài gì. Xem docs/system-changes.md.
+  có nút "Kiểm tra ngay". Có bản mới → banner: "Cập nhật" (`UpdateJob` ở `update_install.rs`, mẫu `CableJob`: tải + kiểm SHA-256 +
+  chạy bộ cài im lặng rồi thoát hẳn qua cùng đường với "Thoát" ở khay; không có bộ cài tải được hoặc không phải
+  Windows thì "Xem bản mới" = `cx.open_url`), "Bỏ qua bản này" = lưu vào settings. Chỉ tải khi người dùng bấm.
+  Bộ cài (`installer/timbre.iss`) chờ mutex `Local\Timbre.SingleInstance` biến mất rồi ghi đè và mở lại app;
+  `release.yml` có smoke test cho đường này. Xem docs/system-changes.md.
+- **Đường đi của giọng**: `Engine::route()` trả tên thiết bị thật đã mở; mic mặc định là thiết bị ảo thì engine
+  chọn mic thật đầu tiên (không có thì `NoRealInput`), nghe lại cũng vậy (`devices::choose`, hàm thuần có test).
+  Thẻ "Giọng của bạn đang đi" (tab Giọng) chọn một dòng trạng thái bằng `route::select_status`; mic im 3 s do
+  `mic_info::SilenceWatch`.
+- **Nghe đã đổi**: bản thu chỉ giữ bản gốc; `audition::render_take` dựng bản đã đổi bằng preset hiện tại ở
+  luồng nền (đệm theo `RenderKey`, `take_gen` huỷ kết quả cũ; đổi preset/slider thì dựng lại sau 250 ms).
 
 ## Chế độ minh hoạ cho dev
 
 `TIMBRE_DEMO=1` dùng thiết bị và số đo giả (không mở mic, không ghi cài đặt) để chụp màn hình;
-`TIMBRE_TAB=voice|mic|soundboard|devices|settings` mở thẳng một tab; `TIMBRE_DEMO_NARROW=receiver` (mic 48 kHz mà cắt dò được ~7 kHz), `TIMBRE_DEMO_DENOISE=strong|overload`, `TIMBRE_DEMO_CLIPS=1` (clip giả), `TIMBRE_DEMO_REC=recording|done` (thu thử); `TIMBRE_LANG=vi|en`, `TIMBRE_THEME=light|dark`, `TIMBRE_DEMO_UPDATE=1` (banner bản mới giả, không gọi mạng), `TIMBRE_DEMO_SCROLL=bottom` (cuộn tab Cài đặt / Làm rõ mic / Soundboard xuống cuối); `scripts/shoot.sh all` chụp cả bộ ảnh vào `docs/screenshots/` (macOS); `TIMBRE_DEMO_STATE=waiting|starting|off` giả lập trạng thái kết nối; `TIMBRE_DEMO_CABLE=missing|downloading|launched|failed|failed-hash|failed-uac`
+`TIMBRE_TAB=voice|mic|soundboard|devices|settings` mở thẳng một tab; `TIMBRE_DEMO_NARROW=receiver` (mic 48 kHz mà cắt dò được ~7 kHz), `TIMBRE_DEMO_DENOISE=strong|overload`, `TIMBRE_DEMO_CLIPS=1` (clip giả), `TIMBRE_DEMO_REC=recording|done` (thu thử); `TIMBRE_LANG=vi|en`, `TIMBRE_THEME=light|dark`, `TIMBRE_DEMO_UPDATE=1|available|downloading|failed` (banner bản mới giả ở từng trạng thái, không gọi mạng), `TIMBRE_DEMO_ROUTE=virtual_mic|silent|no_cable` (thẻ "Giọng của bạn đang đi" ở trạng thái cảnh báo), `TIMBRE_DEMO_SCROLL=bottom` (cuộn tab Cài đặt / Làm rõ mic / Soundboard xuống cuối); `scripts/shoot.sh all` chụp cả bộ ảnh vào `docs/screenshots/` (macOS); `TIMBRE_DEMO_STATE=waiting|starting|off` giả lập trạng thái kết nối; `TIMBRE_DEMO_CABLE=missing|downloading|launched|failed|failed-hash|failed-uac`
 (cùng `TIMBRE_DEMO=1`) giả lập nhánh Windows chưa có VB-Cable, không tải thật. Xem `crates/app/src/demo.rs`.
 
 ## Chưa có (so với playbook)

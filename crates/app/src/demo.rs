@@ -4,13 +4,14 @@
 use std::sync::Arc;
 
 use timbre_dsp::{BandSource, ChainParams, DenoiseEngine};
-use timbre_engine::{DeviceInfo, EngineStats};
+use timbre_engine::{DeviceInfo, EngineStats, Route};
 
 use crate::app::{RecUi, TimbreApp};
 use crate::cable_install::{CableFail, CableUi};
 use crate::link::Phase;
 use crate::settings::{ClipEntry, LangPref, ThemePref};
 use crate::soundboard::{ClipState, DecodeError};
+use crate::update_install::{UpdateFail, UpdateUi};
 
 pub fn enabled() -> bool {
     std::env::var_os("TIMBRE_DEMO").is_some()
@@ -26,22 +27,52 @@ pub fn phase() -> Phase {
     }
 }
 
-/// `TIMBRE_DEMO_UPDATE=1` (cùng `TIMBRE_DEMO=1`): hiện banner "Có Timbre ..." không gọi mạng.
-pub fn update_banner() -> bool {
-    enabled() && std::env::var_os("TIMBRE_DEMO_UPDATE").is_some()
+/// `TIMBRE_DEMO_UPDATE=1|available|downloading|failed` (cùng `TIMBRE_DEMO=1`): hiện bản mới giả, không
+/// gọi mạng, giả lập nhánh Windows có bộ cài tải được. `None` khi không đặt.
+pub fn update_mode() -> Option<UpdateUi> {
+    if !enabled() {
+        return None;
+    }
+    match std::env::var("TIMBRE_DEMO_UPDATE").ok()?.as_str() {
+        "downloading" => Some(UpdateUi::Downloading {
+            done: DEMO_INSTALLER_SIZE * 42 / 100,
+            total: DEMO_INSTALLER_SIZE,
+        }),
+        "failed" => Some(UpdateUi::Failed(UpdateFail::Network)),
+        _ => Some(UpdateUi::Idle),
+    }
 }
+
+const DEMO_INSTALLER_SIZE: u64 = 28 * 1024 * 1024;
 
 /// `TIMBRE_DEMO_SCROLL=bottom`: cuộn tab Cài đặt xuống cuối (để chụp thẻ "Cập nhật").
 pub fn scroll_to_bottom() -> bool {
     std::env::var("TIMBRE_DEMO_SCROLL").as_deref() == Ok("bottom")
 }
 
-/// Bản giả cho banner minh hoạ.
+/// Bản giả cho banner minh hoạ (cao hơn bản đang chạy).
 pub fn release() -> timbre_platform::update::Release {
     timbre_platform::update::Release {
-        version: "0.2.0".to_owned(),
+        version: "0.3.0".to_owned(),
         url: timbre_platform::update::RELEASES_PAGE.to_owned(),
+        installer: Some(timbre_platform::update::Installer {
+            url: "https://github.com/duchuynguyen93/timbre/releases/download/v0.3.0/Timbre-0.3.0-setup.exe"
+                .to_owned(),
+            size: DEMO_INSTALLER_SIZE,
+            sha256: "0".repeat(64),
+        }),
     }
+}
+
+pub const CABLE_OUTPUT: &str = "CABLE Output (VB-Audio Virtual Cable)";
+pub const CABLE_INPUT: &str = "CABLE Input (VB-Audio Virtual Cable)";
+
+/// `TIMBRE_DEMO_ROUTE=virtual_mic|silent|no_cable`: thẻ "Giọng của bạn đang đi" ở trạng thái cảnh báo
+/// (mic ảo được chọn làm mic vào / mic im / đầu ra là loa vì chưa có cáp).
+fn route_demo() -> Option<&'static str> {
+    ["virtual_mic", "silent", "no_cable"]
+        .into_iter()
+        .find(|v| std::env::var("TIMBRE_DEMO_ROUTE").as_deref() == Ok(*v))
 }
 
 pub const HFP_MIC: &str = "Headset Microphone (Bluetooth Hands-Free)";
@@ -142,7 +173,9 @@ pub fn apply_settings(app: &mut TimbreApp) {
             .unwrap_or_default()
     };
     app.settings.input = Some(
-        if receiver_demo() {
+        if route_demo() == Some("virtual_mic") {
+            CABLE_OUTPUT
+        } else if receiver_demo() {
             RECEIVER_MIC
         } else {
             HFP_MIC
@@ -214,12 +247,26 @@ pub fn apply_runtime(app: &mut TimbreApp) {
         Ok("recording") => app.rec_ui = RecUi::Recording(0.45),
         Ok("done") => {
             let clip: Arc<[f32]> = vec![0.0f32; 48_000].into();
-            app.rec_ui = RecUi::Ready(Arc::clone(&clip), clip);
+            app.rec_ui = RecUi::Ready(clip, 48_000);
         }
         _ => {}
     }
     if receiver_demo() {
         app.cutoffs = (6_800.0, 6_800.0);
+    }
+    if app.running() {
+        let mode = route_demo();
+        app.route = Some(Route {
+            input: app.settings.input.clone().unwrap_or_default(),
+            output: if mode == Some("no_cable") {
+                "Speakers (Realtek Audio)"
+            } else {
+                CABLE_INPUT
+            }
+            .to_owned(),
+            monitor: None,
+        });
+        app.no_signal = mode == Some("silent");
     }
     app.denoise_overloaded = std::env::var("TIMBRE_DEMO_DENOISE").as_deref() == Ok("overload");
 }

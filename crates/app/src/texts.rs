@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use timbre_dsp::{Preset, PresetGroup};
 use timbre_engine::{DeviceCause, EngineError};
 
+use crate::route::RouteStatus;
 use crate::settings::LangPref;
 use crate::soundboard::DecodeError;
 
@@ -255,7 +256,23 @@ strings! {
     btn_import: "Nhập preset…", "Import presets…";
     card_updates: "Cập nhật", "Updates";
     auto_update: "Tự kiểm tra bản mới", "Check for updates automatically";
-    auto_update_hint: "Mỗi ngày hỏi GitHub một lần xem có bản mới không. Timbre không tự tải hay cài gì.", "Asks GitHub about once a day whether a newer version exists. Timbre never downloads or installs anything by itself.";
+    auto_update_hint: "Mỗi ngày hỏi GitHub một lần xem có bản mới không. Timbre chỉ tải và cài khi bạn bấm “Cập nhật”.", "Asks GitHub about once a day whether a newer version exists. Timbre only downloads and installs when you click “Update”.";
+    btn_update_now: "Cập nhật", "Update";
+    btn_update_retry: "Thử lại", "Try again";
+    btn_update_open_page: "Mở trang tải", "Open download page";
+    update_installing: "Đang cài bản mới. Timbre sẽ tự đóng và mở lại sau vài giây.", "Installing the update. Timbre will close and reopen by itself in a few seconds.";
+    update_fail_network: "Không tải được bản cập nhật. Kiểm tra kết nối mạng rồi thử lại, hoặc mở trang tải để tải thủ công.", "Couldn't download the update. Check your network connection and try again, or open the download page to get it manually.";
+    update_fail_hash: "Bản tải về không khớp mã kiểm tra của bản phát hành nên Timbre không chạy nó. Thử lại, hoặc tải thủ công từ trang tải.", "The downloaded file doesn't match the release's checksum, so Timbre won't run it. Try again, or download it manually from the download page.";
+    update_fail_other: "Không chạy được bộ cài. Mở trang tải để cài thủ công.", "Couldn't start the installer. Open the download page to install it manually.";
+    route_title: "Giọng của bạn đang đi", "Where your voice is going";
+    route_virtual_mic: "Bạn đang chọn mic ảo làm mic vào. Nó chỉ chứa giọng đã đổi của chính Timbre nên sẽ không nghe thấy gì. Chọn mic thật ở tab Thiết bị.", "A virtual mic is selected as the input. It only carries Timbre's own changed voice, so there is nothing to hear. Pick your real mic on the Devices tab.";
+    route_no_signal: "Mic không có tín hiệu. Kiểm tra mic có đang tắt tiếng không, hoặc chọn mic khác ở tab Thiết bị.", "No signal from the mic. Check that it isn't muted, or pick another mic on the Devices tab.";
+    route_to_speakers: "Giọng đã đổi đang phát ra loa/tai nghe, Discord/Zalo/game chưa nhận được. Chọn đầu ra CABLE Input ở tab Thiết bị (hoặc cài mic ảo).", "The changed voice is playing out of your speakers/headphones, so Discord/Zalo/games can't receive it. Pick CABLE Input as the output on the Devices tab (or install the virtual mic).";
+    route_bypass: "Đang bật “Nghe giọng gốc (A/B)” (Ctrl+Alt+B) nên mọi người nghe giọng gốc. Tắt nó để họ nghe giọng đã đổi.", "“Hear original (A/B)” (Ctrl+Alt+B) is on, so everyone hears your original voice. Turn it off to let them hear the changed one.";
+    route_natural: "Đang chọn “Giọng gốc” nên giọng gần như không đổi. Chọn một preset như “Nam trầm” ở danh sách bên trái.", "“Original voice” is selected, so your voice is barely changed. Pick a preset such as “Deep male” from the list on the left.";
+    route_ok: "Trong Discord/Zalo/game chọn micro: CABLE Output. Nếu để nguyên mic tai nghe thì mọi người vẫn nghe giọng gốc.", "In Discord/Zalo/games choose the microphone “CABLE Output”. If you leave your headset mic selected, everyone still hears your original voice.";
+    err_no_real_input: "Máy chỉ có mic ảo (như CABLE Output), chưa có mic thật nào. Cắm mic hoặc tai nghe có mic rồi bấm “Làm mới danh sách” ở tab Thiết bị.", "Only virtual mics (like CABLE Output) were found, and no real microphone. Plug in a mic or a headset, then click “Refresh list” on the Devices tab.";
+    err_no_real_output: "Máy chỉ có đầu ra ảo (như CABLE Input), chưa có loa hay tai nghe thật để nghe lại. Cắm tai nghe rồi bấm “Làm mới danh sách” ở tab Thiết bị.", "Only virtual outputs (like CABLE Input) were found, and no real speakers or headphones to listen on. Plug in headphones, then click “Refresh list” on the Devices tab.";
     btn_check_now: "Kiểm tra ngay", "Check now";
     update_checking: "Đang kiểm tra…", "Checking…";
     update_failed: "Không kiểm tra được bản mới. Kiểm tra kết nối mạng rồi thử lại.", "Couldn't check for updates. Check your network connection and try again.";
@@ -273,7 +290,7 @@ strings! {
     err_log_hint: " Nhật ký: %LOCALAPPDATA%\\Timbre\\timbre.log", " Log: %LOCALAPPDATA%\\Timbre\\timbre.log";
     rec_recording: "Đang thu… hãy nói vài câu", "Recording… say a few sentences";
     rec_hear_original: "Nghe gốc", "Hear original";
-    rec_hear_changed: "Nghe đã đổi", "Hear changed";
+    rec_processing: "Đang xử lý…", "Processing…";
     rec_stop: "Dừng nghe", "Stop";
     rec_again: "Thu lại", "Record again";
     rec_done_hint: "Phát ra tai nghe/loa của bạn, không đi vào mic ảo.", "Plays to your headphones/speakers, never into the virtual mic.";
@@ -316,7 +333,7 @@ pub fn rec_countdown(left_secs: u32) -> String {
     }
 }
 
-/// Vì sao bản đã đổi giống hệt bản gốc (để cảnh báo ở thẻ thu thử).
+/// Vì sao giọng ra mic ảo giống hệt giọng gốc (cho dòng trạng thái của thẻ "Giọng của bạn đang đi").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SameReason {
     /// Đang bật "Nghe giọng gốc" (A/B).
@@ -325,21 +342,20 @@ pub enum SameReason {
     NaturalPreset,
 }
 
-pub fn rec_same_hint(r: SameReason) -> &'static str {
-    match (r, lang()) {
-        (SameReason::NaturalPreset, Lang::Vi) => {
-            "Đang chọn “Giọng gốc” nên bản đã đổi chỉ khác ở lọc ồn/làm rõ mic. Chọn một preset như “Nam trầm” rồi thu lại để nghe khác biệt."
-        }
-        (SameReason::NaturalPreset, Lang::En) => {
-            "“Original voice” is selected, so the changed take only differs by noise removal/mic clarity. Pick a preset such as “Deep male” and record again to hear the change."
-        }
-        (SameReason::Bypass, Lang::Vi) => {
-            "Đang bật “Nghe giọng gốc (A/B)” (Ctrl+Alt+B) nên bản đã đổi giống hệt bản gốc. Tắt nó rồi thu lại."
-        }
-        (SameReason::Bypass, Lang::En) => {
-            "“Hear original (A/B)” (Ctrl+Alt+B) is on, so the changed take is identical. Turn it off and record again."
-        }
+/// Nút nghe bản đã đổi, kèm tên preset đang nghe thử.
+pub fn rec_hear_changed_as(preset: &str) -> String {
+    match lang() {
+        Lang::Vi => format!("Nghe đã đổi: {preset}"),
+        Lang::En => format!("Hear changed: {preset}"),
     }
+}
+
+/// Lúc đang chọn "Giọng gốc": bản đã đổi gần như giống bản gốc, không cần thu lại để thử preset khác.
+pub fn rec_natural_hint() -> &'static str {
+    pick(
+        "Đang chọn “Giọng gốc” nên bản đã đổi gần như giống bản gốc. Chọn preset khác, ví dụ “Nam trầm”, rồi nghe lại, không cần thu lại.",
+        "“Original voice” is selected, so the changed take sounds almost the same as the original. Pick another preset, such as “Deep male”, then listen again, no need to record again.",
+    )
 }
 
 pub fn rec_play_failed(e: &EngineError) -> String {
@@ -578,6 +594,8 @@ pub fn engine_error(e: &EngineError) -> String {
                 dev_kind(kind)
             ),
         },
+        EngineError::NoRealInput => t().err_no_real_input.to_owned(),
+        EngineError::NoRealOutput => t().err_no_real_output.to_owned(),
         EngineError::DeviceNotFound { kind, name } => match lang {
             Lang::Vi => format!(
                 "Không thấy {} “{name}”, có thể đã bị rút ra. Chọn lại ở tab Thiết bị.",
@@ -732,6 +750,33 @@ pub fn update_banner(ver: &str) -> String {
     match lang() {
         Lang::Vi => format!("Có Timbre {ver}"),
         Lang::En => format!("Timbre {ver} is available"),
+    }
+}
+
+/// "Đang tải Timbre 0.3.0… 42%".
+pub fn update_downloading(ver: &str, done: u64, total: u64) -> String {
+    let pct = cable_percent(done, total);
+    match lang() {
+        Lang::Vi => format!("Đang tải Timbre {ver}… {pct}%"),
+        Lang::En => format!("Downloading Timbre {ver}… {pct}%"),
+    }
+}
+
+/// Dòng đường đi của giọng: mic → preset → đầu ra.
+pub fn route_line(mic: &str, preset: &str, output: &str) -> String {
+    format!("{mic}  →  {preset}  →  {output}")
+}
+
+/// Câu của dòng trạng thái ở thẻ "Giọng của bạn đang đi".
+pub fn route_status(s: RouteStatus) -> &'static str {
+    let t = t();
+    match s {
+        RouteStatus::MicIsVirtual => t.route_virtual_mic,
+        RouteStatus::NoSignal => t.route_no_signal,
+        RouteStatus::OutputNotVirtual => t.route_to_speakers,
+        RouteStatus::Same(SameReason::Bypass) => t.route_bypass,
+        RouteStatus::Same(SameReason::NaturalPreset) => t.route_natural,
+        RouteStatus::Normal => t.route_ok,
     }
 }
 

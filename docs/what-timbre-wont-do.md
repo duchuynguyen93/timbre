@@ -24,6 +24,12 @@ cũng không nhét VB-Cable vào bộ cài Timbre. VB-CABLE là donationware: d�
 Timbre chạy bằng quyền người dùng thường và không bao giờ tự nâng quyền. Việc cần quyền quản trị (cài VB-Cable)
 chỉ xảy ra khi bạn bấm cài, qua hộp UAC của Windows, và chỉ áp cho bộ cài của VB-Audio chứ không phải Timbre.
 
+## Tự cập nhật khi bạn chưa bấm
+
+Timbre kiểm tra bản mới tự động (tắt được) nhưng **không bao giờ tự tải hay tự cài**. Chỉ khi bạn bấm "Cập nhật"
+nó mới tải bộ cài, kiểm SHA-256 do GitHub công bố rồi chạy. Không có dịch vụ nền, không có tác vụ lên lịch, không
+cập nhật khi app đang tắt.
+
 ## Khôi phục băng thông bị mất của mic băng hẹp
 
 Mic băng hẹp (Bluetooth ở chế độ Hands-Free gửi 8/16 kHz; nhiều tai nghe 2.4 GHz cũng chỉ gửi mic 16 kHz): thông tin trên 4/8 kHz đã mất, phần mềm không khôi phục

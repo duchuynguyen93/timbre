@@ -14,7 +14,8 @@ use crate::{ENGINE_RATE, Processor};
 
 const COMMAND_CAPACITY: usize = 256;
 
-/// Which devices to use. `None` means the system default.
+/// Which devices to use. `None` means the system default; for the microphone and the monitor a
+/// virtual default (CABLE Output / Input) is skipped in favour of the first real device.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngineConfig {
     /// Capture device name (exact match).
@@ -50,6 +51,16 @@ impl EngineConfig {
         };
         (ms * ENGINE_RATE as f32 / 1000.0).round() as usize
     }
+}
+
+/// The real devices a running engine opened (names as the OS reports them), after resolving
+/// "default" to the concrete endpoint. What the user hears is routed from `input` to `output`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Route {
+    pub input: String,
+    pub output: String,
+    /// `None` when listening back is off.
+    pub monitor: Option<String>,
 }
 
 /// Snapshot of the engine's state. Peaks cover the time since the previous `stats()` call.
@@ -133,6 +144,11 @@ impl<P: Processor> Engine<P> {
     /// Queues a command for the processor. `false` when the queue is full (command dropped).
     pub fn send(&mut self, cmd: P::Command) -> bool {
         self.commands.push(cmd).is_ok()
+    }
+
+    /// The devices actually opened.
+    pub fn route(&self) -> Route {
+        self.shared.route.lock().clone()
     }
 
     pub fn stats(&self) -> EngineStats {

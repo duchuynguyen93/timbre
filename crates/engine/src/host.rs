@@ -10,8 +10,8 @@ use rtrb::{Consumer, RingBuffer};
 
 use crate::capture::CaptureChain;
 use crate::convert::{Sample32, upmix_mono};
-use crate::devices::{Direction, default_config, device_name, pick};
-use crate::engine::EngineConfig;
+use crate::devices::{Direction, Role, default_config, device_name, pick};
+use crate::engine::{EngineConfig, Route};
 use crate::error::EngineError;
 use crate::playout::Playout;
 use crate::shared::Shared;
@@ -27,8 +27,9 @@ pub(crate) struct Opened {
     pub(crate) format: SampleFormat,
 }
 
-pub(crate) fn open(dir: Direction, name: Option<&str>) -> Result<Opened, EngineError> {
-    let device = pick(dir, name)?;
+pub(crate) fn open(role: Role, name: Option<&str>) -> Result<Opened, EngineError> {
+    let dir = role.dir();
+    let device = pick(role, name)?;
     let dev_name = device_name(&device);
     let supported = default_config(&device, dir).map_err(|e| EngineError::DeviceConfig {
         kind: dir.label(),
@@ -204,12 +205,17 @@ pub(crate) fn build<P: Processor>(
     commands: Consumer<P::Command>,
     shared: &Arc<Shared>,
 ) -> Result<Vec<Stream>, EngineError> {
-    let input = open(Direction::Input, config.input.as_deref())?;
-    let main = open(Direction::Output, config.output.as_deref())?;
+    let input = open(Role::Input, config.input.as_deref())?;
+    let main = open(Role::MainOutput, config.output.as_deref())?;
     let monitor = if config.monitor_enabled {
-        Some(open(Direction::Output, config.monitor.as_deref())?)
+        Some(open(Role::Listen, config.monitor.as_deref())?)
     } else {
         None
+    };
+    *shared.route.lock() = Route {
+        input: input.name.clone(),
+        output: main.name.clone(),
+        monitor: monitor.as_ref().map(|m| m.name.clone()),
     };
 
     let target = config.target_frames();

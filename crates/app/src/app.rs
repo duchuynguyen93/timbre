@@ -13,8 +13,8 @@ use timbre_dsp::{
     PresetGroup, UserPreset,
 };
 use timbre_engine::{
-    DeviceInfo, ENGINE_RATE, EngineConfig, EngineError, EngineStats, PlaybackHandle,
-    find_virtual_cable, list_inputs, list_outputs, play_clip,
+    DeviceInfo, ENGINE_RATE, EngineConfig, EngineError, EngineStats, PlaybackHandle, Route,
+    find_virtual_cable, is_virtual_device, list_inputs, list_outputs, play_clip,
 };
 use timbre_platform::hotkey::{Chord, Hotkeys, Key, Mods};
 use timbre_platform::instance;
@@ -24,20 +24,23 @@ use timbre_platform::{autostart, main_window};
 use timbre_ui::theme::Scheme;
 use timbre_ui::{db_from_peak, theme};
 
+use crate::audition::RenderKey;
 use crate::bridge::Session;
 use crate::cable_install::{CableFail, CableJob, CableUi};
 use crate::files;
 use crate::knobs::{self, Knob};
 use crate::link::{self, Link, Needed, Outcome, Phase, StartTicket};
 use crate::meters::MeterState;
-use crate::mic_info::UnderrunWatch;
+use crate::mic_info::{SilenceWatch, UnderrunWatch};
 use crate::presets::{self, UserStore};
+use crate::route::{RouteFacts, RouteStatus, select_status};
 use crate::settings::{
     ClipEntry, LangPref, MAX_CLIPS, MAX_FAVORITES, MicSettings, Settings, ThemePref,
 };
 use crate::soundboard::{ClipState, DecodeError};
 use crate::texts;
 use crate::transfer;
+use crate::update_install::{Poll as UpdatePoll, UpdateFail, UpdateJob, UpdateUi};
 
 mod clips;
 mod recording;
@@ -49,6 +52,8 @@ const TICK_IDLE: Duration = Duration::from_millis(100);
 /// Lưu cài đặt sau chừng này im lặng kể từ lần chỉnh cuối.
 const SAVE_DELAY: Duration = Duration::from_millis(600);
 /// Thời gian chờ chuỗi DSP nhận lệnh hiệu chỉnh trước khi bỏ cuộc.
+/// Chờ chừng này sau lần chỉnh cuối rồi mới dựng lại bản đã đổi đang nghe.
+const AUDITION_DEBOUNCE: Duration = Duration::from_millis(250);
 const CALIBRATE_START_TIMEOUT: Duration = Duration::from_secs(2);
 /// Nhịp khi đang tải/mở bộ cài mic ảo (đủ mượt cho thanh tiến độ).
 const TICK_CABLE: Duration = Duration::from_millis(100);
@@ -194,8 +199,8 @@ pub enum RecUi {
     Idle,
     /// 0..1.
     Recording(f32),
-    /// (gốc, đã đổi), 48 kHz mono.
-    Ready(Arc<[f32]>, Arc<[f32]>),
+    /// Bản GỐC 48 kHz mono và tần số lấy mẫu của mic lúc thu; bản đã đổi dựng lúc nghe (xem `audition`).
+    Ready(Arc<[f32]>, u32),
 }
 
 /// Nghe lại bản nào của lần thu thử.
@@ -271,6 +276,10 @@ pub struct TimbreApp {
     pub update: Option<Release>,
     pub update_status: UpdateStatus,
     next_update_check: Option<Instant>,
+    pub update_ui: UpdateUi,
+    update_job: Option<UpdateJob>,
+    /// Demo giả lập nhánh Windows để chụp các trạng thái cập nhật (xem demo::update_mode).
+    update_demo: bool,
 
     pub tab: Tab,
     pub dialog: DialogState,
@@ -309,7 +318,19 @@ pub struct TimbreApp {
     local_play: Vec<(u32, PlaybackHandle)>,
     pub rec_ui: RecUi,
     listening: Option<(Take, PlaybackHandle)>,
+    /// Tăng mỗi lần dừng/đổi việc nghe: kết quả dựng của thế hệ cũ bị bỏ.
+    take_gen: u64,
+    /// Đang dựng bản đã đổi ở luồng nền (nút hiện "Đang xử lý…").
+    pub rendering: bool,
+    render_cache: Option<(RenderKey, Arc<[f32]>)>,
+    /// Đến lúc này mà vẫn đang nghe bản đã đổi thì dựng lại với tham số mới.
+    audition_due: Option<Instant>,
     underrun: UnderrunWatch,
+    silence: SilenceWatch,
+    /// Thiết bị thật engine đang mở (có khi đang chạy; thẻ "Giọng của bạn đang đi").
+    pub route: Option<Route>,
+    /// Mic im hoàn toàn liên tục vài giây.
+    pub no_signal: bool,
     /// Bộ lọc Tốt đang tụt nhịp liên tục (máy yếu).
     pub denoise_overloaded: bool,
     pub scroll_voice: ScrollHandle,
@@ -361,6 +382,9 @@ impl TimbreApp {
             update: None,
             update_status: UpdateStatus::Idle,
             next_update_check: Some(Instant::now() + UPDATE_FIRST_DELAY),
+            update_ui: UpdateUi::Idle,
+            update_job: None,
+            update_demo: false,
             tab: Tab::Voice,
             dialog: DialogState::None,
             dialog_focus: cx.focus_handle(),
@@ -388,7 +412,14 @@ impl TimbreApp {
             local_play: Vec::new(),
             rec_ui: RecUi::Idle,
             listening: None,
+            take_gen: 0,
+            rendering: false,
+            render_cache: None,
+            audition_due: None,
             underrun: UnderrunWatch::default(),
+            silence: SilenceWatch::default(),
+            route: None,
+            no_signal: false,
             denoise_overloaded: false,
             scroll_voice: ScrollHandle::new(),
             scroll_mic: ScrollHandle::new(),
@@ -408,8 +439,12 @@ impl TimbreApp {
             }
         }
         texts::set_lang(texts::resolve(this.settings.language));
-        if this.demo && crate::demo::update_banner() {
+        if this.demo
+            && let Some(ui) = crate::demo::update_mode()
+        {
             this.update = Some(crate::demo::release());
+            this.update_demo = true;
+            this.update_ui = ui;
         }
         let merged = this.merged();
         for knob in knobs::ALL {
@@ -532,16 +567,35 @@ impl TimbreApp {
             .is_some_and(|p| presets::is_modified(&self.voice, &p.params))
     }
 
+    /// Đang chọn preset "Giọng gốc" và chưa chỉnh gì.
+    pub fn natural_selected(&self) -> bool {
+        self.settings.preset_id == crate::settings::DEFAULT_PRESET && !self.is_modified()
+    }
+
     /// Bản thu "đã đổi" có giống hệt bản gốc không, và vì sao (để cảnh báo ở thẻ thu thử).
     pub fn changed_equals_original(&self) -> Option<texts::SameReason> {
         if self.bypass {
             Some(texts::SameReason::Bypass)
-        } else if self.settings.preset_id == crate::settings::DEFAULT_PRESET && !self.is_modified()
-        {
+        } else if self.natural_selected() {
             Some(texts::SameReason::NaturalPreset)
         } else {
             None
         }
+    }
+
+    /// Dòng trạng thái của thẻ "Giọng của bạn đang đi"; `None` khi chưa chạy (không có đường đi).
+    pub fn route_status(&self) -> Option<RouteStatus> {
+        let route = self.route.as_ref()?;
+        Some(select_status(RouteFacts {
+            mic_chosen_virtual: self
+                .settings
+                .input
+                .as_deref()
+                .is_some_and(is_virtual_device),
+            silent: self.no_signal,
+            output_virtual: is_virtual_device(&route.output),
+            same: self.changed_equals_original(),
+        }))
     }
 
     /// Núm này đã khác preset gốc chưa (chỉ với núm giọng).
@@ -620,6 +674,9 @@ impl TimbreApp {
     fn mark_params(&mut self) {
         self.params_dirty = true;
         self.save_soon();
+        if self.auditioning() {
+            self.audition_due = Some(Instant::now() + AUDITION_DEBOUNCE);
+        }
     }
 
     fn save_now(&mut self, cx: &mut Context<Self>) {
@@ -840,11 +897,19 @@ impl TimbreApp {
     ) {
         self.next_update_check = Some(Instant::now() + UPDATE_EVERY);
         self.update_status = UpdateStatus::Idle;
+        if self.update_job.is_some() {
+            // Đang tải: không thay bản đang hiện giữa chừng.
+            cx.notify();
+            return;
+        }
         match res {
             Ok(Some(r)) => {
                 // Kiểm tự động không nhắc lại bản đã bỏ qua; bấm "Kiểm tra ngay" thì vẫn cho thấy.
                 let skipped = self.settings.skipped_update.as_deref() == Some(r.version.as_str());
                 if manual || !skipped {
+                    if self.update.as_ref().map(|u| &u.version) != Some(&r.version) {
+                        self.update_ui = UpdateUi::Idle;
+                    }
                     self.update = Some(r);
                 }
             }
@@ -883,7 +948,83 @@ impl TimbreApp {
         }
     }
 
+    /// Bản mới có bộ cài tải được và máy này chạy được nó (Windows; demo giả lập được).
+    pub fn update_install_supported(&self) -> bool {
+        (cfg!(windows) || self.update_demo)
+            && self.update.as_ref().is_some_and(|r| r.installer.is_some())
+    }
+
+    /// Đang tải/cài: nút khác bị khoá.
+    pub fn update_busy(&self) -> bool {
+        matches!(
+            self.update_ui,
+            UpdateUi::Downloading { .. } | UpdateUi::Installing
+        )
+    }
+
+    /// Bấm "Cập nhật": tải bộ cài + kiểm SHA-256 + chạy nó rồi thoát (thread nền, xem
+    /// `update_install`). Không có bộ cài tải được hoặc không phải Windows thì mở trang tải như trước.
+    pub fn start_update(&mut self, cx: &mut Context<Self>) {
+        if self.demo || self.update_job.is_some() {
+            return;
+        }
+        let Some(release) = &self.update else { return };
+        let Some(installer) = release.installer.clone().filter(|_| cfg!(windows)) else {
+            cx.open_url(&release.url);
+            return;
+        };
+        let size = installer.size;
+        match UpdateJob::start(installer) {
+            Ok(job) => {
+                self.update_job = Some(job);
+                self.update_ui = UpdateUi::Downloading {
+                    done: 0,
+                    total: size,
+                };
+            }
+            Err(e) => {
+                log::warn!("không tạo được thread cập nhật: {e}");
+                self.update_ui = UpdateUi::Failed(UpdateFail::Other);
+            }
+        }
+        cx.notify();
+    }
+
+    pub fn cancel_update(&mut self, cx: &mut Context<Self>) {
+        if let Some(job) = &self.update_job {
+            job.cancel();
+        }
+        cx.notify();
+    }
+
+    /// Đọc tiến độ job cập nhật. Bộ cài đã chạy thì lưu rồi thoát hẳn (cùng đường với "Thoát" ở khay)
+    /// để bộ cài ghi đè được file và mở lại Timbre.
+    fn tick_update(&mut self, cx: &mut Context<Self>) {
+        let Some(job) = &self.update_job else { return };
+        let ui = match job.poll() {
+            UpdatePoll::Running(ui) => ui,
+            UpdatePoll::Ended(ui) => {
+                self.update_job = None;
+                ui
+            }
+            UpdatePoll::Launched => {
+                self.update_job = None;
+                self.update_ui = UpdateUi::Installing;
+                self.quit_app(cx);
+                return;
+            }
+        };
+        if ui != self.update_ui {
+            self.update_ui = ui;
+            cx.notify();
+        }
+    }
+
     pub fn skip_update(&mut self, cx: &mut Context<Self>) {
+        if self.update_busy() {
+            return;
+        }
+        self.update_ui = UpdateUi::Idle;
         if let Some(r) = self.update.take() {
             self.settings.skipped_update = Some(r.version);
             self.save_soon();
@@ -893,7 +1034,11 @@ impl TimbreApp {
 
     /// Đóng banner đến lần kiểm tra sau (không "bỏ qua bản này").
     pub fn dismiss_update(&mut self, cx: &mut Context<Self>) {
+        if self.update_busy() {
+            return;
+        }
         self.update = None;
+        self.update_ui = UpdateUi::Idle;
         cx.notify();
     }
 
@@ -1123,6 +1268,9 @@ impl TimbreApp {
         self.cutoffs = (0.0, 0.0);
         self.calib = CalibUi::Idle;
         self.underrun.reset();
+        self.silence.reset();
+        self.no_signal = false;
+        self.route = None;
         self.denoise_overloaded = false;
         // Session mới nghĩa là mixer mới: clip cũ không còn phát; lần thu dở dang mất theo.
         self.clips_playing.clear();
@@ -1210,6 +1358,7 @@ impl TimbreApp {
             (Outcome::Running, Ok(mut session)) => {
                 // Chỉnh trong lúc chờ khởi động thì gửi lại; lệnh bypass cũng vậy.
                 session.send(ChainCommand::SetBypass(self.bypass));
+                self.route = Some(session.engine.route());
                 self.session = Some(session);
                 self.params_dirty = true;
                 self.last_tick = Instant::now();
@@ -1865,6 +2014,10 @@ impl TimbreApp {
         if let Some(t) = &self.tray {
             t.set_voice_on(self.link.wanted());
         }
+        if self.audition_due.is_some_and(|t| now >= t) {
+            self.audition_due = None;
+            self.restart_audition(cx);
+        }
         if self.reap_playback() {
             cx.notify();
         }
@@ -1890,9 +2043,10 @@ impl TimbreApp {
             self.save_now(cx);
         }
         self.tick_cable(cx);
+        self.tick_update(cx);
         if self.session.is_some() && !self.hidden {
             TICK_RUNNING
-        } else if self.cable_job.is_some() {
+        } else if self.cable_job.is_some() || self.update_job.is_some() {
             TICK_CABLE
         } else {
             TICK_IDLE
@@ -1920,12 +2074,13 @@ impl TimbreApp {
     }
 
     /// Thu thử, clip soundboard đã xong, và cảnh báo lọc ồn Tốt quá tải: đọc từ session mỗi nhịp.
-    fn poll_session_extras(&mut self, _cx: &mut Context<Self>) {
+    fn poll_session_extras(&mut self, rate: u32, _cx: &mut Context<Self>) {
         use std::sync::atomic::Ordering::Relaxed;
         let Some(s) = &mut self.session else { return };
         if matches!(self.rec_ui, RecUi::Recording(_)) {
-            if let Some((orig, changed)) = s.recorder.take() {
-                self.rec_ui = RecUi::Ready(orig, changed);
+            if let Some(orig) = s.recorder.take() {
+                self.render_cache = None;
+                self.rec_ui = RecUi::Ready(orig, rate);
             } else if s.recorder.busy() {
                 self.rec_ui = RecUi::Recording(s.recorder.progress());
             } else {
@@ -1963,6 +2118,7 @@ impl TimbreApp {
             .update(db_from_peak(stats.in_peak), dt, theme::METER_MIN_DB);
         self.meter_out
             .update(db_from_peak(stats.out_peak), dt, theme::METER_MIN_DB);
+        self.no_signal = self.silence.observe(Instant::now(), stats.in_peak);
 
         let state = s.calibration.state();
         let progress = s.calibration.progress();
@@ -1987,7 +2143,7 @@ impl TimbreApp {
             }
             _ => {}
         }
-        self.poll_session_extras(cx);
+        self.poll_session_extras(stats.input_rate, cx);
         self.cutoffs = cutoffs;
         self.stats = Some(stats);
         self.redraw(cx);

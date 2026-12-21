@@ -14,7 +14,7 @@ use cpal::traits::{DeviceTrait, StreamTrait};
 use cpal::{SampleFormat, SizedSample, Stream};
 
 use crate::convert::{Sample32, upmix_mono};
-use crate::devices::Direction;
+use crate::devices::{Direction, Role};
 use crate::error::EngineError;
 use crate::host::{Opened, on_stream_error, open, unsupported};
 use crate::resample::PullResampler;
@@ -206,7 +206,7 @@ pub fn play_clip(
         .spawn(move || {
             // The stream lives and dies on this thread (cpal::Stream is not Send everywhere).
             let errors = Arc::new(Shared::default());
-            let built = open(Direction::Output, device.as_deref())
+            let built = open(Role::Listen, device.as_deref())
                 .and_then(|o| build_stream(&o, samples, rate, &t_finished, &errors));
             match built {
                 Ok(stream) => {

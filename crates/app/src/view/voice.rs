@@ -12,7 +12,9 @@ use timbre_ui::{
 use crate::app::{RecUi, Take, TimbreApp};
 use crate::bridge::recorder::REC_SECONDS;
 use crate::knobs::Knob;
+use crate::route::RouteStatus;
 use crate::texts;
+use crate::texts::SameReason;
 
 /// Rộng cột preset.
 const PRESET_COL_W: f32 = 264.0;
@@ -223,12 +225,41 @@ impl TimbreApp {
             )
     }
 
+    /// "Giọng của bạn đang đi": mic → preset → đầu ra (thiết bị thật đã mở) và đúng một dòng trạng thái.
+    /// Chỉ hiện khi engine đang chạy.
+    fn route_card(&self) -> Option<Card> {
+        let t = texts::t();
+        let route = self.route.as_ref()?;
+        let status = self.route_status()?;
+        let preset = self
+            .current_preset()
+            .map_or_else(String::new, texts::preset_name);
+        let line = div()
+            .text_role(Role::Mono)
+            .truncate()
+            .child(texts::route_line(&route.input, &preset, &route.output));
+        let msg = div()
+            .text_role(Role::Caption)
+            .when(status != RouteStatus::Normal, |d| {
+                d.text_color(theme::warn())
+            })
+            .child(texts::route_status(status));
+        Some(Card::new(t.route_title).child(line).child(msg))
+    }
+
     /// Thu thử 5 giây rồi nghe lại bản gốc / đã đổi.
     fn record_card(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let t = texts::t();
         let e = cx.entity();
         let running = self.running();
-        let same_hint = self.changed_equals_original().map(texts::rec_same_hint);
+        // Bản đã đổi dựng theo preset đang chọn nên chỉ còn câu "Giọng gốc" là đúng; bỏ nếu thẻ
+        // "Giọng của bạn đang đi" đang nói cùng chuyện.
+        let natural_hint = (self.natural_selected()
+            && !matches!(
+                self.route_status(),
+                Some(RouteStatus::Same(SameReason::NaturalPreset))
+            ))
+        .then(texts::rec_natural_hint);
         let hint_line = |h: &'static str| {
             div()
                 .text_role(Role::Caption)
@@ -248,20 +279,15 @@ impl TimbreApp {
                 if !running {
                     btn = btn.tooltip(t.rec_needs_engine);
                 }
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(theme::S8)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(theme::S12)
-                            .child(btn)
-                            .children((!running).then(|| hint_line(t.rec_needs_engine))),
-                    )
-                    .children(same_hint.map(hint_line))
+                div().flex().flex_col().gap(theme::S8).child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(theme::S12)
+                        .child(btn)
+                        .children((!running).then(|| hint_line(t.rec_needs_engine))),
+                )
             }
             RecUi::Recording(p) => {
                 let cancel = e;
@@ -286,14 +312,22 @@ impl TimbreApp {
             }
             RecUi::Ready(..) => {
                 let (orig, changed, again) = (e.clone(), e.clone(), e);
-                let hear = |on: bool, id: &'static str, label: &'static str| {
-                    Button::new(id, if on { t.rec_stop } else { label })
+                let hear = |on: bool, id: &'static str, label: String| {
+                    Button::new(id, if on { t.rec_stop.to_owned() } else { label })
                         .kind(if on {
                             ButtonKind::Primary
                         } else {
                             ButtonKind::Secondary
                         })
                         .icon(if on { "x" } else { "headphones" })
+                };
+                let preset = self
+                    .current_preset()
+                    .map_or_else(String::new, texts::preset_name);
+                let changed_label = if self.rendering {
+                    t.rec_processing.to_owned()
+                } else {
+                    texts::rec_hear_changed_as(&preset)
                 };
                 let row = div()
                     .flex()
@@ -305,7 +339,7 @@ impl TimbreApp {
                         hear(
                             self.is_listening(Take::Original),
                             "rec-orig",
-                            t.rec_hear_original,
+                            t.rec_hear_original.to_owned(),
                         )
                         .on_click(move |_, _, app| {
                             orig.update(app, |this, cx| this.listen(Take::Original, cx));
@@ -313,9 +347,9 @@ impl TimbreApp {
                     )
                     .child(
                         hear(
-                            self.is_listening(Take::Changed),
+                            self.is_listening(Take::Changed) || self.rendering,
                             "rec-changed",
-                            t.rec_hear_changed,
+                            changed_label,
                         )
                         .on_click(move |_, _, app| {
                             changed.update(app, |this, cx| this.listen(Take::Changed, cx));
@@ -335,7 +369,7 @@ impl TimbreApp {
                     .flex_col()
                     .gap(theme::S8)
                     .child(row)
-                    .children(same_hint.map(hint_line))
+                    .children(natural_hint.map(hint_line))
             }
         };
         Card::new(t.rec_title).child(body)
@@ -415,6 +449,7 @@ impl TimbreApp {
                     .flex_col()
                     .gap(theme::S20)
                     .child(self.preset_header(cx))
+                    .children(self.route_card())
                     .child(self.record_card(cx))
                     .child(
                         div()
