@@ -6,19 +6,22 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows:
     runs-on: windows-latest
     env:
-      # Rỗng khi chưa cấu hình SignPath -> các bước ký bị bỏ qua (xem scripts/ci/SIGNING.md).
-      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      # 'false' khi chưa cấu hình SignPath -> các bước ký bị bỏ qua (xem scripts/ci/SIGNING.md).
+      # Chỉ để cờ ở đây: token chỉ đưa vào đúng bước gửi ký, build.rs của crate khác không đọc được.
+      SIGNING: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
     defaults:
       run:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: dtolnay/rust-toolchain@1.99.1
       - uses: Swatinem/rust-cache@v2
       - name: Version
@@ -40,19 +43,19 @@ jobs:
           "ver=$ver" >> $env:GITHUB_OUTPUT
       - run: cargo build -p timbre -p timbre-cli --release
       - name: Stage exe to sign
-        if: env.SIGNPATH_API_TOKEN != ''
+        if: env.SIGNING == 'true'
         run: |
           New-Item -ItemType Directory -Force sign-in | Out-Null
           Copy-Item target\release\timbre.exe sign-in\
       - uses: actions/upload-artifact@v4
         id: unsigned-exe
-        if: env.SIGNPATH_API_TOKEN != ''
+        if: env.SIGNING == 'true'
         with:
           name: unsigned-exe
           path: sign-in/timbre.exe
           retention-days: 1
       - uses: signpath/github-action-submit-signing-request@v3.2
-        if: env.SIGNPATH_API_TOKEN != ''
+        if: env.SIGNING == 'true'
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -63,7 +66,7 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: sign-out-exe
       - name: Replace exe with signed one
-        if: env.SIGNPATH_API_TOKEN != ''
+        if: env.SIGNING == 'true'
         run: |
           if (-not (Test-Path sign-out-exe\timbre.exe)) { Write-Error "signed timbre.exe missing"; exit 1 }
           Copy-Item sign-out-exe\timbre.exe target\release\timbre.exe -Force
@@ -75,19 +78,19 @@ jobs:
           & $iscc /DAppVersion=${{ steps.version.outputs.ver }} installer\timbre.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Stage installer to sign
-        if: env.SIGNPATH_API_TOKEN != ''
+        if: env.SIGNING == 'true'
         run: |
           New-Item -ItemType Directory -Force sign-in-setup | Out-Null
           Copy-Item dist\Timbre-${{ steps.version.outputs.ver }}-setup.exe sign-in-setup\
       - uses: actions/upload-artifact@v4
         id: unsigned-setup
-        if: env.SIGNPATH_API_TOKEN != ''
+        if: env.SIGNING == 'true'
         with:
           name: unsigned-setup
           path: sign-in-setup/*.exe
           retention-days: 1
       - uses: signpath/github-action-submit-signing-request@v3.2
-        if: env.SIGNPATH_API_TOKEN != ''
+        if: env.SIGNING == 'true'
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
@@ -98,7 +101,7 @@ jobs:
           wait-for-completion: true
           output-artifact-directory: sign-out-setup
       - name: Replace installer with signed one
-        if: env.SIGNPATH_API_TOKEN != ''
+        if: env.SIGNING == 'true'
         run: |
           $name = "Timbre-${{ steps.version.outputs.ver }}-setup.exe"
           if (-not (Test-Path "sign-out-setup\$name")) { Write-Error "signed $name missing"; exit 1 }
@@ -161,8 +164,20 @@ jobs:
           name: timbre-release
           path: dist/*
           retention-days: 14
+
+  # Job riêng để quyền ghi repo không nằm cùng chỗ với việc build.
+  publish:
+    needs: windows
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: timbre-release
+          path: dist
       - uses: softprops/action-gh-release@v3
-        if: github.ref_type == 'tag'
         with:
           files: dist/*
           generate_release_notes: true
