@@ -270,7 +270,7 @@ strings! {
     btn_update_now: "Cập nhật", "Update";
     btn_update_retry: "Thử lại", "Try again";
     btn_update_open_page: "Mở trang tải", "Open download page";
-    update_portable: "Bạn đang dùng bản portable nên Timbre không chạy bộ cài. Đã mở trang tải: lấy file portable.zip mới, thoát Timbre rồi giải nén đè lên bản cũ.", "You are running the portable version, so Timbre won\'t run the installer. The download page is open: get the new portable.zip, quit Timbre and extract it over the old copy.";
+    update_portable: "Bạn đang dùng bản portable nên Timbre không chạy bộ cài. Đã mở trang tải: lấy file portable.zip mới, thoát Timbre rồi giải nén đè lên bản cũ.", "You are running the portable version, so Timbre won't run the installer. The download page is open: get the new portable.zip, quit Timbre and extract it over the old copy.";
     update_installing: "Đang cài bản mới. Timbre sẽ tự đóng và mở lại sau vài giây.", "Installing the update. Timbre will close and reopen by itself in a few seconds.";
     update_fail_network: "Không tải được bản cập nhật. Kiểm tra kết nối mạng rồi thử lại, hoặc mở trang tải để tải thủ công.", "Couldn't download the update. Check your network connection and try again, or open the download page to get it manually.";
     update_fail_hash: "Bản tải về không khớp mã kiểm tra của bản phát hành nên Timbre không chạy nó. Thử lại, hoặc tải thủ công từ trang tải.", "The downloaded file doesn't match the release's checksum, so Timbre won't run it. Try again, or download it manually from the download page.";

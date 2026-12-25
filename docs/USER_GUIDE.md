@@ -123,10 +123,9 @@ Với bản portable, tắt **Khởi động cùng Windows** trước khi xoá t
 `shell:startup` (Win+R) và xoá `Timbre.lnk`.
 
 Thư mục `%APPDATA%\Timbre` và `%LOCALAPPDATA%\Timbre` được giữ lại; xoá tay nếu không cần. VB-Cable là
-phần mềm riêng, Timbre không gỡ kèm: chuột phải `VBCABLE_Setup_x64.exe`, chọn **Run as
-administrator**, bấm **Remove Driver** rồi khởi động lại máy. File này nằm ở
-`%LOCALAPPDATA%\Timbre\vbcable\Pack46\` nếu bạn đã cài qua Timbre, hoặc tải lại từ
-<https://vb-audio.com/Cable/>.
+phần mềm riêng, Timbre không gỡ kèm: tải lại gói từ <https://vb-audio.com/Cable/>, giải nén, chuột
+phải `VBCABLE_Setup_x64.exe`, chọn **Run as administrator**, bấm **Remove Driver** rồi khởi động lại
+máy.
 
 ## Sự cố thường gặp
 
