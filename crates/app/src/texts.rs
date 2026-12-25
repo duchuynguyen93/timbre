@@ -101,6 +101,15 @@ impl Texts {
     pub fn cable_steps(&self) -> [&'static str; 3] {
         [self.cable_step_1, self.cable_step_2, self.cable_step_3]
     }
+
+    /// Ba bước sau khi Timbre đã mở thư mục chứa bộ cài.
+    pub fn cable_ready_steps(&self) -> [&'static str; 3] {
+        [
+            self.cable_ready_step_1,
+            self.cable_ready_step_2,
+            self.cable_ready_step_3,
+        ]
+    }
 }
 
 strings! {
@@ -196,15 +205,16 @@ strings! {
     cable_mac_note: "Trên macOS, BlackHole đóng vai trò tương tự VB-Cable.", "On macOS, BlackHole plays the same role as VB-Cable.";
     blackhole_btn: "Mở trang BlackHole", "Open the BlackHole page";
     cable_missing_short: "Chưa thấy mic ảo. Timbre cần VB-Audio Virtual Cable (miễn phí) để đưa giọng vào Discord, Zalo, game.", "No virtual mic found. Timbre needs VB-Audio Virtual Cable (free) to send your voice into Discord, Zalo and games.";
-    cable_install_hint: "Timbre tải bộ cài chính thức của VB-Audio, kiểm tra rồi mở lên. Bạn tự bấm Install Driver trong cửa sổ của họ.", "Timbre downloads the official VB-Audio installer, verifies it and opens it. You click Install Driver yourself in their window.";
+    cable_install_hint: "Timbre tải gói chính thức của VB-Audio, kiểm tra, giải nén rồi mở thư mục chứa bộ cài. Bạn tự chạy bộ cài bằng quyền quản trị.", "Timbre downloads the official VB-Audio package, verifies it, extracts it and opens the folder with the installer. You run the installer as administrator yourself.";
     cable_install_btn: "Cài mic ảo (VB-Cable)", "Install virtual mic (VB-Cable)";
     cable_retry_btn: "Thử lại", "Try again";
     cable_cancel_btn: "Huỷ", "Cancel";
-    cable_launching: "Đang mở bộ cài của VB-Audio. Chọn Yes ở hộp xin quyền quản trị của Windows.", "Opening the VB-Audio installer. Choose Yes in the Windows admin prompt.";
-    cable_launched: "Trong cửa sổ VB-Audio bấm Install Driver. Xong khởi động lại máy rồi mở lại Timbre.", "In the VB-Audio window click Install Driver. When done, restart your PC and reopen Timbre.";
+    cable_ready: "Đã mở thư mục, file VBCABLE_Setup_x64.exe được chọn sẵn. Làm tiếp 3 bước:", "The folder is open with VBCABLE_Setup_x64.exe selected. Then follow these 3 steps:";
+    cable_ready_step_1: "1. Chuột phải vào file đó, chọn Run as administrator.", "1. Right-click that file and choose Run as administrator.";
+    cable_ready_step_2: "2. Trong cửa sổ VB-Audio bấm Install Driver.", "2. In the VB-Audio window click Install Driver.";
+    cable_ready_step_3: "3. Khởi động lại máy, mở lại Timbre rồi bấm “Làm mới danh sách”.", "3. Restart your PC, reopen Timbre and click “Refresh list”.";
     cable_fail_network: "Không tải được bộ cài (lỗi mạng). Kiểm tra kết nối rồi bấm Thử lại.", "Couldn't download the installer (network error). Check your connection and click Try again.";
     cable_fail_hash: "File tải về không khớp bản đã kiểm tra nên Timbre không chạy nó. Bấm Thử lại, hoặc tải từ trang của VB-Audio.", "The downloaded file doesn't match the verified version, so Timbre won't run it. Click Try again, or download it from the VB-Audio site.";
-    cable_fail_uac: "Cần quyền quản trị để cài driver. Bấm Thử lại rồi chọn Yes ở hộp xin quyền.", "Administrator permission is needed to install the driver. Click Try again and choose Yes in the prompt.";
     cable_fail_other: "Không chuẩn bị được bộ cài. Bấm Thử lại, hoặc tải từ trang của VB-Audio.", "Couldn't prepare the installer. Click Try again, or download it from the VB-Audio site.";
     cable_credit: "VB-CABLE là phần mềm donationware của VB-Audio (vb-cable.com). Thấy hữu ích thì ủng hộ tác giả.", "VB-CABLE is donationware by VB-Audio (vb-cable.com). If it's useful to you, consider supporting the author.";
     banner_no_cable: "Chưa có mic ảo nên Discord/Zalo chưa nhận được giọng đã đổi.", "No virtual mic yet, so Discord/Zalo can't receive the changed voice.";
@@ -260,6 +270,7 @@ strings! {
     btn_update_now: "Cập nhật", "Update";
     btn_update_retry: "Thử lại", "Try again";
     btn_update_open_page: "Mở trang tải", "Open download page";
+    update_portable: "Bạn đang dùng bản portable nên Timbre không chạy bộ cài. Đã mở trang tải: lấy file portable.zip mới, thoát Timbre rồi giải nén đè lên bản cũ.", "You are running the portable version, so Timbre won\'t run the installer. The download page is open: get the new portable.zip, quit Timbre and extract it over the old copy.";
     update_installing: "Đang cài bản mới. Timbre sẽ tự đóng và mở lại sau vài giây.", "Installing the update. Timbre will close and reopen by itself in a few seconds.";
     update_fail_network: "Không tải được bản cập nhật. Kiểm tra kết nối mạng rồi thử lại, hoặc mở trang tải để tải thủ công.", "Couldn't download the update. Check your network connection and try again, or open the download page to get it manually.";
     update_fail_hash: "Bản tải về không khớp mã kiểm tra của bản phát hành nên Timbre không chạy nó. Thử lại, hoặc tải thủ công từ trang tải.", "The downloaded file doesn't match the release's checksum, so Timbre won't run it. Try again, or download it manually from the download page.";

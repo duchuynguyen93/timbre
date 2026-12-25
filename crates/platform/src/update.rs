@@ -53,6 +53,29 @@ impl Installer {
     }
 }
 
+/// Bản Timbre đang chạy đến từ đâu; quyết định nút "Cập nhật" làm gì.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallKind {
+    /// Cài bằng bộ cài Inno Setup: chạy bộ cài mới là cập nhật đúng chỗ.
+    Installed,
+    /// Bản giải nén từ zip: chạy bộ cài sẽ đẻ thêm một bản cài, nên chỉ mở trang tải.
+    Portable,
+}
+
+/// Bộ cài Inno đặt trình gỡ `unins000.exe` cạnh exe; bản portable không có. Không biết exe ở đâu thì
+/// coi là portable (chỉ mở trang tải, không chạy gì).
+pub fn install_kind(exe: Option<&Path>, is_file: impl Fn(&Path) -> bool) -> InstallKind {
+    match exe.and_then(Path::parent) {
+        Some(dir) if is_file(&dir.join("unins000.exe")) => InstallKind::Installed,
+        _ => InstallKind::Portable,
+    }
+}
+
+/// [`install_kind`] của tiến trình đang chạy.
+pub fn current_install_kind() -> InstallKind {
+    install_kind(std::env::current_exe().ok().as_deref(), Path::is_file)
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum UpdateError {
     #[error("lỗi mạng: {0}")]
@@ -325,6 +348,24 @@ mod tests {
             r.url,
             "https://github.com/duchuynguyen93/timbre/releases/tag/v0.3.0"
         );
+    }
+
+    #[test]
+    fn install_kind_follows_the_uninstaller_next_to_the_exe() {
+        let exe = Path::new("apps").join("Timbre").join("timbre.exe");
+        let uninstaller = Path::new("apps").join("Timbre").join("unins000.exe");
+        assert_eq!(
+            install_kind(Some(&exe), |p| p == uninstaller),
+            InstallKind::Installed
+        );
+        assert_eq!(install_kind(Some(&exe), |_| false), InstallKind::Portable);
+        // Trình gỡ ở thư mục khác không tính.
+        let elsewhere = Path::new("apps").join("unins000.exe");
+        assert_eq!(
+            install_kind(Some(&exe), |p| p == elsewhere),
+            InstallKind::Portable
+        );
+        assert_eq!(install_kind(None, |_| true), InstallKind::Portable);
     }
 
     #[test]

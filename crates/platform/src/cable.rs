@@ -1,10 +1,12 @@
-//! Tải, kiểm và giải nén gói VB-Audio Virtual Cable chính thức (Pack46) để mở bộ cài gốc của VB-Audio.
+//! Tải, kiểm và giải nén gói VB-Audio Virtual Cable chính thức (Pack46), rồi chỉ cho người dùng bộ cài
+//! gốc của VB-Audio trong Explorer.
 //!
-//! Phần này chạy được mọi hệ điều hành (test được trên macOS). Việc mở bộ cài với quyền admin nằm ở
-//! [`crate::elevate`]. Timbre không bao giờ chạy bộ cài im lặng và không đóng gói VB-Cable.
+//! Timbre không tự chạy bộ cài và không nâng quyền: thư mục giải nén nằm trong %LOCALAPPDATA%, người
+//! dùng ghi được, nên người dùng tự "Run as administrator". Timbre cũng không đóng gói VB-Cable.
+//! Phần tải/kiểm/giải nén chạy được mọi hệ điều hành (test được trên macOS).
 
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -12,7 +14,6 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 use crate::download::{self, Limits, StreamError, to_hex};
-use crate::elevate;
 use crate::paths;
 
 /// Gói chính thức trên máy chủ VB-Audio.
@@ -22,10 +23,6 @@ pub const PACK_SIZE: u64 = 1_324_680;
 /// SHA-256 của gói, đã kiểm trước khi đưa vào code.
 pub const PACK_SHA256: &str = "bc44e8974191a5a2427d6c979e2dab08dbb09925f3f435dfa2f0ba3e45b6eb90";
 /// Trang tải của VB-Audio (dự phòng khi tự động thất bại).
-/// SHA-256 của `VBCABLE_Setup_x64.exe` trong Pack46, kiểm lại ngay trước khi mở với quyền admin
-/// (thư mục giải nén nằm trong %LOCALAPPDATA%, người dùng ghi được).
-pub const SETUP_X64_SHA256: &str =
-    "734c35dfa6d98f48782a451633ceb471166ec70d60482fd89a1123d0ee3c4f41";
 pub const PACK_PAGE: &str = "https://vb-audio.com/Cable/";
 
 /// Trần cứng khi tải: gói thật chỉ ~1.3 MB.
@@ -51,8 +48,6 @@ pub enum CableError {
     SetupMissing,
     #[error("đã huỷ")]
     Cancelled,
-    #[error("người dùng từ chối quyền quản trị")]
-    ElevationDeclined,
     #[error("hệ điều hành này chưa hỗ trợ")]
     Unsupported,
 }
@@ -74,33 +69,18 @@ pub fn verify_bytes(bytes: &[u8]) -> Result<(), CableError> {
     Ok(())
 }
 
-/// Kiểm file zip đã tải; sai thì xoá file và trả `HashMismatch`.
-pub fn verify(path: &Path) -> Result<(), CableError> {
-    let result = verify_file(path);
-    if matches!(result, Err(CableError::HashMismatch)) {
+/// Đọc gói đã tải vào RAM một lần (có trần) rồi kiểm trên chính buffer đó, để file trên đĩa bị tráo
+/// sau khi kiểm cũng không ảnh hưởng. Sai thì xoá file và trả `HashMismatch`.
+pub fn load_verified(path: &Path) -> Result<Vec<u8>, CableError> {
+    let mut bytes = Vec::new();
+    File::open(path)?
+        .take(MAX_DOWNLOAD + 1)
+        .read_to_end(&mut bytes)?;
+    if let Err(e) = verify_bytes(&bytes) {
         let _ = fs::remove_file(path);
+        return Err(e);
     }
-    result
-}
-
-fn verify_file(path: &Path) -> Result<(), CableError> {
-    let mut f = File::open(path)?;
-    if f.metadata()?.len() != PACK_SIZE {
-        return Err(CableError::HashMismatch);
-    }
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 16 * 1024];
-    loop {
-        let n = f.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    if to_hex(&hasher.finalize()) != PACK_SHA256 {
-        return Err(CableError::HashMismatch);
-    }
-    Ok(())
+    Ok(bytes)
 }
 
 /// Tải gói về `dest_zip` (qua file `*.part`, xong mới đổi tên). `progress(đã_tải, tổng)`; `cancel` bật
@@ -140,8 +120,8 @@ impl From<StreamError> for CableError {
 
 /// Giải nén ĐỦ mọi file vào `dir` (xoá thư mục cũ trước) rồi trả đường dẫn bộ cài đúng kiến trúc.
 /// Bỏ entry có đường dẫn tuyệt đối hoặc chứa `..` (zip-slip).
-pub fn extract(zip_path: &Path, dir: &Path) -> Result<PathBuf, CableError> {
-    let mut archive = zip::ZipArchive::new(File::open(zip_path)?)
+pub fn extract(zip_bytes: &[u8], dir: &Path) -> Result<PathBuf, CableError> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(zip_bytes))
         .map_err(|e| CableError::BadZip(e.to_string()))?;
     if dir.exists() {
         fs::remove_dir_all(dir)?;
@@ -184,26 +164,40 @@ pub fn extract(zip_path: &Path, dir: &Path) -> Result<PathBuf, CableError> {
 pub fn prepare(progress: &dyn Fn(u64, u64), cancel: &AtomicBool) -> Result<PathBuf, CableError> {
     let root = paths::local_data_dir().join("vbcable");
     let zip_path = root.join(PACK_ZIP);
-    let have = zip_path.is_file() && verify(&zip_path).is_ok();
-    if !have {
+    let cached = if zip_path.is_file() {
+        load_verified(&zip_path).ok()
+    } else {
+        None
+    };
+    let bytes = if let Some(bytes) = cached {
+        bytes
+    } else {
         download(&zip_path, progress, cancel)?;
-        verify(&zip_path)?;
-    }
+        load_verified(&zip_path)?
+    };
     if cancel.load(Ordering::Relaxed) {
         return Err(CableError::Cancelled);
     }
-    extract(&zip_path, &root.join(PACK_DIR))
+    extract(&bytes, &root.join(PACK_DIR))
 }
 
-/// Mở bộ cài gốc của VB-Audio với quyền admin (UAC), không tham số, không chờ. Người dùng tự bấm
-/// "Install Driver".
-pub fn launch(setup: &Path) -> Result<(), CableError> {
-    // Kiểm lại bộ cài ngay trước khi chạy với quyền admin, phòng file bị tráo sau khi giải nén.
-    let bytes = std::fs::read(setup)?;
-    if to_hex(&Sha256::digest(&bytes)) != SETUP_X64_SHA256 {
-        return Err(CableError::HashMismatch);
-    }
-    elevate::run_elevated(setup)
+/// Mở Explorer với file bộ cài được chọn sẵn. Không chạy bộ cài, không chờ Explorer.
+#[cfg(windows)]
+pub fn reveal_setup(setup: &Path) -> Result<(), CableError> {
+    use std::os::windows::process::CommandExt as _;
+
+    let windir = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    // Explorer tự tách tham số, không theo quy tắc trích dẫn thông thường: phải đưa nguyên chuỗi.
+    // Đường dẫn Windows không chứa được dấu `"`.
+    std::process::Command::new(Path::new(&windir).join("explorer.exe"))
+        .raw_arg(format!("/select,\"{}\"", setup.display()))
+        .spawn()?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn reveal_setup(_setup: &Path) -> Result<(), CableError> {
+    Err(CableError::Unsupported)
 }
 
 #[cfg(test)]
@@ -222,12 +216,6 @@ mod tests {
         w.finish().unwrap().into_inner()
     }
 
-    fn write_zip(dir: &Path, entries: &[(&str, &[u8])]) -> PathBuf {
-        let p = dir.join("t.zip");
-        fs::write(&p, build_zip(entries)).unwrap();
-        p
-    }
-
     #[test]
     fn verify_rejects_fake_bytes() {
         assert!(matches!(
@@ -240,11 +228,11 @@ mod tests {
     }
 
     #[test]
-    fn verify_file_mismatch_deletes_file() {
+    fn load_mismatch_deletes_file() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("x.zip");
         fs::write(&p, vec![1u8; PACK_SIZE as usize]).unwrap();
-        assert!(matches!(verify(&p), Err(CableError::HashMismatch)));
+        assert!(matches!(load_verified(&p), Err(CableError::HashMismatch)));
         assert!(!p.exists());
     }
 
@@ -260,15 +248,12 @@ mod tests {
     #[test]
     fn extract_all_files_and_return_setup() {
         let dir = tempfile::tempdir().unwrap();
-        let zip = write_zip(
-            dir.path(),
-            &[
-                (setup_name(), b"MZ"),
-                ("vbaudio_cable64_win10.sys", b"sys"),
-                ("vbMmeCable64_win10.inf", b"inf"),
-                ("readme.txt", b"hi"),
-            ],
-        );
+        let zip = build_zip(&[
+            (setup_name(), b"MZ"),
+            ("vbaudio_cable64_win10.sys", b"sys"),
+            ("vbMmeCable64_win10.inf", b"inf"),
+            ("readme.txt", b"hi"),
+        ]);
         let out = dir.path().join("out");
         // Thư mục cũ phải bị xoá sạch.
         fs::create_dir_all(&out).unwrap();
@@ -290,15 +275,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let abs = dir.path().join("abs_evil.txt");
         let abs_name = abs.to_string_lossy().into_owned();
-        let zip = write_zip(
-            dir.path(),
-            &[
-                (setup_name(), b"MZ"),
-                ("../evil.txt", b"x"),
-                ("sub/../../evil2.txt", b"x"),
-                (abs_name.as_str(), b"x"),
-            ],
-        );
+        let zip = build_zip(&[
+            (setup_name(), b"MZ"),
+            ("../evil.txt", b"x"),
+            ("sub/../../evil2.txt", b"x"),
+            (abs_name.as_str(), b"x"),
+        ]);
         let out = dir.path().join("work").join("out");
         extract(&zip, &out).unwrap();
         assert!(!dir.path().join("work").join("evil.txt").exists());
@@ -314,7 +296,7 @@ mod tests {
     #[test]
     fn extract_without_setup_is_missing() {
         let dir = tempfile::tempdir().unwrap();
-        let zip = write_zip(dir.path(), &[("readme.txt", b"hi")]);
+        let zip = build_zip(&[("readme.txt", b"hi")]);
         assert!(matches!(
             extract(&zip, &dir.path().join("out")),
             Err(CableError::SetupMissing)
@@ -324,10 +306,8 @@ mod tests {
     #[test]
     fn extract_bad_zip() {
         let dir = tempfile::tempdir().unwrap();
-        let p = dir.path().join("bad.zip");
-        fs::write(&p, b"khong phai zip").unwrap();
         assert!(matches!(
-            extract(&p, &dir.path().join("out")),
+            extract(b"khong phai zip", &dir.path().join("out")),
             Err(CableError::BadZip(_))
         ));
     }
@@ -375,8 +355,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("Pack46.zip");
         download(&dest, &|_, _| {}, &AtomicBool::new(false)).unwrap();
-        verify(&dest).unwrap();
-        let setup = extract(&dest, &dir.path().join("x")).unwrap();
+        let bytes = load_verified(&dest).unwrap();
+        let setup = extract(&bytes, &dir.path().join("x")).unwrap();
         assert!(setup.is_file());
     }
 }

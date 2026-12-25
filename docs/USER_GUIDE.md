@@ -18,10 +18,13 @@ File chưa được ký số. Nếu Windows SmartScreen cảnh báo, bấm **Mor
 Windows không cho app thường tạo thiết bị thu âm, nên Timbre cần **VB-Audio Virtual Cable** (miễn phí,
 cài riêng).
 
-1. Mở tab **Thiết bị**, bấm **Cài mic ảo (VB-Cable)**. Timbre tải gói chính thức của VB-Audio, kiểm
-   tra rồi mở bộ cài của họ.
-2. Chọn **Yes** ở hộp xin quyền quản trị, rồi bấm **Install Driver** trong cửa sổ VB-Audio.
-3. Khởi động lại máy, mở lại Timbre.
+Mở tab **Thiết bị**, bấm **Cài mic ảo (VB-Cable)**. Timbre tải gói chính thức của VB-Audio, kiểm tra,
+giải nén rồi mở thư mục chứa bộ cài, file `VBCABLE_Setup_x64.exe` được chọn sẵn. Timbre không tự chạy
+bộ cài; bạn làm tiếp:
+
+1. Chuột phải vào `VBCABLE_Setup_x64.exe`, chọn **Run as administrator** và đồng ý hộp xin quyền.
+2. Trong cửa sổ VB-Audio bấm **Install Driver**.
+3. Khởi động lại máy, mở lại Timbre, bấm **Làm mới danh sách** ở tab Thiết bị.
 
 Tự cài cũng được: tải từ <https://vb-audio.com/Cable/>, giải nén, chạy `VBCABLE_Setup_x64.exe` bằng
 quyền quản trị, khởi động lại máy rồi bấm **Làm mới danh sách** ở tab Thiết bị.
@@ -108,18 +111,22 @@ cùng một phím khác; Esc để huỷ. Game mở bằng quyền quản trị 
 
 Mỗi ngày Timbre hỏi GitHub một lần xem có bản mới (tắt ở **Cài đặt** → **Tự kiểm tra bản mới**;
 **Kiểm tra ngay** để hỏi luôn). Khi có bản mới, bấm **Cập nhật**: Timbre tải bộ cài, kiểm SHA-256,
-tự đóng, cài và mở lại. **Bỏ qua bản này** để không nhắc bản đó nữa. Nút **Cập nhật** dùng bộ cài, nên
-nếu bạn đang chạy bản portable thì sau đó máy có thêm bản cài đặt.
+tự đóng, cài và mở lại. **Bỏ qua bản này** để không nhắc bản đó nữa. Với bản portable, nút **Cập nhật**
+chỉ mở trang tải: lấy file `portable.zip` mới, thoát Timbre rồi giải nén đè lên bản cũ.
 
 ## Gỡ cài đặt
 
-1. Nếu đã bật **Khởi động cùng Windows**, **tắt nó trước**. Trình gỡ không xoá lối tắt này. Nếu đã gỡ
-   rồi, mở `shell:startup` (Win+R) và xoá `Timbre.lnk`.
-2. Thoát Timbre từ icon khay (**Thoát**).
-3. Gỡ Timbre trong Settings → Apps của Windows.
+1. Thoát Timbre từ icon khay (**Thoát**). Nếu quên, trình gỡ sẽ nhắc.
+2. Gỡ Timbre trong Settings → Apps của Windows. Trình gỡ xoá luôn lối tắt **Khởi động cùng Windows**.
+
+Với bản portable, tắt **Khởi động cùng Windows** trước khi xoá thư mục; nếu đã xoá rồi thì mở
+`shell:startup` (Win+R) và xoá `Timbre.lnk`.
 
 Thư mục `%APPDATA%\Timbre` và `%LOCALAPPDATA%\Timbre` được giữ lại; xoá tay nếu không cần. VB-Cable là
-phần mềm riêng, gỡ theo hướng dẫn của VB-Audio.
+phần mềm riêng, Timbre không gỡ kèm: chuột phải `VBCABLE_Setup_x64.exe`, chọn **Run as
+administrator**, bấm **Remove Driver** rồi khởi động lại máy. File này nằm ở
+`%LOCALAPPDATA%\Timbre\vbcable\Pack46\` nếu bạn đã cài qua Timbre, hoặc tải lại từ
+<https://vb-audio.com/Cable/>.
 
 ## Sự cố thường gặp
 
