@@ -214,7 +214,7 @@ strings! {
     cable_ready_step_2: "2. Trong cửa sổ VB-Audio bấm Install Driver.", "2. In the VB-Audio window click Install Driver.";
     cable_ready_step_3: "3. Khởi động lại máy, mở lại Timbre rồi bấm “Làm mới danh sách”.", "3. Restart your PC, reopen Timbre and click “Refresh list”.";
     cable_fail_network: "Không tải được bộ cài (lỗi mạng). Kiểm tra kết nối rồi bấm Thử lại.", "Couldn't download the installer (network error). Check your connection and click Try again.";
-    cable_fail_hash: "File tải về không khớp bản đã kiểm tra nên Timbre không chạy nó. Bấm Thử lại, hoặc tải từ trang của VB-Audio.", "The downloaded file doesn't match the verified version, so Timbre won't run it. Click Try again, or download it from the VB-Audio site.";
+    cable_fail_hash: "File tải về không khớp bản đã kiểm tra nên Timbre đã xoá nó. Bấm Thử lại, hoặc tải từ trang của VB-Audio.", "The downloaded file doesn't match the verified version, so Timbre deleted it. Click Try again, or download it from the VB-Audio site.";
     cable_fail_other: "Không chuẩn bị được bộ cài. Bấm Thử lại, hoặc tải từ trang của VB-Audio.", "Couldn't prepare the installer. Click Try again, or download it from the VB-Audio site.";
     cable_credit: "VB-CABLE là phần mềm donationware của VB-Audio (vb-cable.com). Thấy hữu ích thì ủng hộ tác giả.", "VB-CABLE is donationware by VB-Audio (vb-cable.com). If it's useful to you, consider supporting the author.";
     banner_no_cable: "Chưa có mic ảo nên Discord/Zalo chưa nhận được giọng đã đổi.", "No virtual mic yet, so Discord/Zalo can't receive the changed voice.";
