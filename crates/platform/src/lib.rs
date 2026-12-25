@@ -6,7 +6,6 @@
 pub mod autostart;
 pub mod cable;
 mod download;
-pub mod elevate;
 pub mod hotkey;
 pub mod instance;
 pub mod main_window;

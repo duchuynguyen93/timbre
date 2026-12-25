@@ -1,4 +1,4 @@
-//! Cài mic ảo một nút: chạy `timbre_platform::cable::prepare` + mở bộ cài gốc trên một thread nền.
+//! Chuẩn bị mic ảo: chạy `timbre_platform::cable::prepare` + mở Explorer chỉ vào bộ cài trên một thread nền.
 //! Tiến độ đi qua atomic, kết quả cuối qua channel; timer của app đọc rồi `cx.notify()`.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -11,7 +11,6 @@ use timbre_platform::{CableError, cable};
 pub enum CableFail {
     Network,
     Mismatch,
-    Declined,
     Other,
 }
 
@@ -20,7 +19,6 @@ impl From<&CableError> for CableFail {
         match e {
             CableError::Network(_) | CableError::TooLarge => Self::Network,
             CableError::HashMismatch => Self::Mismatch,
-            CableError::ElevationDeclined => Self::Declined,
             _ => Self::Other,
         }
     }
@@ -34,16 +32,14 @@ pub enum CableUi {
         done: u64,
         total: u64,
     },
-    /// Đã chuẩn bị xong, chờ người dùng đồng ý hộp UAC.
-    Launching,
-    Launched,
+    /// Đã giải nén và mở Explorer; người dùng tự chạy bộ cài.
+    Ready,
     Failed(CableFail),
 }
 
 pub struct CableJob {
     done: Arc<AtomicU64>,
     total: Arc<AtomicU64>,
-    launching: Arc<AtomicBool>,
     cancel: Arc<AtomicBool>,
     rx: mpsc::Receiver<Result<(), CableError>>,
 }
@@ -52,15 +48,9 @@ impl CableJob {
     pub fn start() -> std::io::Result<Self> {
         let done = Arc::new(AtomicU64::new(0));
         let total = Arc::new(AtomicU64::new(cable::PACK_SIZE));
-        let launching = Arc::new(AtomicBool::new(false));
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
-        let (d, t, l, c) = (
-            Arc::clone(&done),
-            Arc::clone(&total),
-            Arc::clone(&launching),
-            Arc::clone(&cancel),
-        );
+        let (d, t, c) = (Arc::clone(&done), Arc::clone(&total), Arc::clone(&cancel));
         std::thread::Builder::new()
             .name("cable-install".into())
             .spawn(move || {
@@ -68,16 +58,13 @@ impl CableJob {
                     d.store(done, Ordering::Relaxed);
                     t.store(total, Ordering::Relaxed);
                 };
-                let result = cable::prepare(&progress, &c).and_then(|setup| {
-                    l.store(true, Ordering::Relaxed);
-                    cable::launch(&setup)
-                });
+                let result =
+                    cable::prepare(&progress, &c).and_then(|setup| cable::reveal_setup(&setup));
                 let _ = tx.send(result);
             })?;
         Ok(Self {
             done,
             total,
-            launching,
             cancel,
             rx,
         })
@@ -90,23 +77,19 @@ impl CableJob {
     /// Trạng thái hiện tại; `true` khi job đã xong (kết quả cuối) và nên bỏ.
     pub fn poll(&self) -> (CableUi, bool) {
         match self.rx.try_recv() {
-            Ok(Ok(())) => (CableUi::Launched, true),
+            Ok(Ok(())) => (CableUi::Ready, true),
             Ok(Err(CableError::Cancelled)) => (CableUi::Idle, true),
             Ok(Err(e)) => {
                 log::warn!("cài VB-Cable thất bại: {e}");
                 (CableUi::Failed(CableFail::from(&e)), true)
             }
-            Err(mpsc::TryRecvError::Empty) => {
-                let ui = if self.launching.load(Ordering::Relaxed) {
-                    CableUi::Launching
-                } else {
-                    CableUi::Downloading {
-                        done: self.done.load(Ordering::Relaxed),
-                        total: self.total.load(Ordering::Relaxed),
-                    }
-                };
-                (ui, false)
-            }
+            Err(mpsc::TryRecvError::Empty) => (
+                CableUi::Downloading {
+                    done: self.done.load(Ordering::Relaxed),
+                    total: self.total.load(Ordering::Relaxed),
+                },
+                false,
+            ),
             Err(mpsc::TryRecvError::Disconnected) => {
                 log::warn!("thread cài VB-Cable dừng đột ngột");
                 (CableUi::Failed(CableFail::Other), true)
@@ -128,10 +111,6 @@ mod tests {
         assert_eq!(
             CableFail::from(&CableError::HashMismatch),
             CableFail::Mismatch
-        );
-        assert_eq!(
-            CableFail::from(&CableError::ElevationDeclined),
-            CableFail::Declined
         );
         assert_eq!(CableFail::from(&CableError::SetupMissing), CableFail::Other);
     }

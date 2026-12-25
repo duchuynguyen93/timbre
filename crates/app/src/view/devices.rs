@@ -167,11 +167,9 @@ impl TimbreApp {
                         })
                         .into_any_element(),
                 ])),
-            CableUi::Launching => card
-                .child(body(texts::t().cable_missing_short))
-                .child(body(texts::t().cable_launching)),
-            CableUi::Launched => card
-                .child(body(texts::t().cable_launched))
+            CableUi::Ready => card
+                .child(body(texts::t().cable_ready))
+                .children(texts::t().cable_ready_steps().into_iter().map(body))
                 .child(buttons(vec![
                     Button::new("refresh-cable", texts::t().btn_refresh)
                         .kind(ButtonKind::Primary)
@@ -181,12 +179,12 @@ impl TimbreApp {
                             move |_, _, app| e.update(app, |this, cx| this.refresh_devices(cx))
                         })
                         .into_any_element(),
+                    open_page.into_any_element(),
                 ])),
             CableUi::Failed(why) => {
                 let text = match why {
                     CableFail::Network => texts::t().cable_fail_network,
                     CableFail::Mismatch => texts::t().cable_fail_hash,
-                    CableFail::Declined => texts::t().cable_fail_uac,
                     CableFail::Other => texts::t().cable_fail_other,
                 };
                 card.child(body(texts::t().cable_missing_short))

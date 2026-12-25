@@ -8,7 +8,7 @@ font đơn cách. Mọi token nằm ở `crates/ui/src/theme.rs`; tài liệu n�
 Ảnh bản sáng tiếng Việt: `light-voice.png`, `light-mic.png`, `light-devices.png`, `light-settings.png`; bản tối tiếng Anh: `en-voice.png`, `en-settings.png`; banner bản mới: `update-banner.png`, `update-card.png` (chụp bằng `scripts/shoot.sh all`).
 
 Ảnh chụp: `docs/screenshots/tab-voice.png`, `tab-mic.png`, `tab-devices.png`, `tab-settings.png`, `state-waiting.png` (`TIMBRE_DEMO_STATE=waiting`), `favorites-star.png` (ngôi sao + số thứ tự ở tab Giọng) (chụp bằng `TIMBRE_DEMO=1`); trạng thái cài mic ảo: `cable-missing.png`, `cable-downloading.png`,
-`cable-launched.png`, `cable-failed.png`, `cable-banner.png` (thêm `TIMBRE_DEMO_CABLE=...`).
+`cable-launched.png` (ảnh cũ, sẽ chụp lại), `cable-failed.png`, `cable-banner.png` (thêm `TIMBRE_DEMO_CABLE=...`).
 Mic clarity / Soundboard / thu thử: `mic-clarity-vi.png`, `mic-clarity-en.png` (receiver 2.4 GHz báo 48 kHz), `soundboard-vi.png`, `soundboard-en.png`, `rec-recording.png`, `rec-done.png`.
 
 ## Màu theo vai trò

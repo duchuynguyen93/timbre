@@ -2,9 +2,11 @@
 
 **[Tải về bản mới nhất](https://github.com/duchuynguyen93/timbre/releases/latest)** (`Timbre-x.y.z-setup.exe`)
 
+**[Hướng dẫn sử dụng](docs/USER_GUIDE.md)**
+
 1. Tải `Timbre-x.y.z-setup.exe` ở trang trên rồi chạy. Bộ cài không cần quyền quản trị.
 2. Windows SmartScreen có thể cảnh báo vì file chưa ký số: bấm **More info** rồi **Run anyway**.
-3. Từ các lần sau, khi có bản mới Timbre hiện banner: bấm **Cập nhật** là xong (tự tải, kiểm SHA-256, cài và mở lại).
+3. Từ các lần sau, khi có bản mới Timbre hiện banner: bấm **Cập nhật** là xong (tự tải, kiểm SHA-256, cài và mở lại). Bản portable thì nút **Cập nhật** chỉ mở trang Releases để bạn tải `portable.zip` mới.
 
 ![Timbre chạy trên Windows (ảnh chụp tự động từ CI)](docs/screenshots/windows/voice.png)
 
@@ -27,8 +29,9 @@ Không có preset nhái giọng người thật. DSP (cao độ, formant, EQ) kh
 Windows không cho app thường tạo thiết bị thu âm, nên Timbre phát giọng ra **VB-Audio Virtual Cable**:
 
 1. Cài VB-Cable (miễn phí): trong Timbre, tab **Thiết bị** > **Cài mic ảo (VB-Cable)**. Timbre tải gói chính thức
-   của VB-Audio, kiểm SHA-256, rồi mở bộ cài gốc của họ (hộp UAC); bạn tự bấm **Install Driver** và khởi động lại
-   máy. Hoặc tự cài từ https://vb-audio.com/Cable/.
+   của VB-Audio, kiểm SHA-256, giải nén rồi mở thư mục chứa bộ cài với `VBCABLE_Setup_x64.exe` được chọn sẵn.
+   Timbre không tự chạy bộ cài: bạn chuột phải file đó > **Run as administrator** > **Install Driver**, khởi động
+   lại máy rồi bấm **Làm mới danh sách**. Hoặc tự cài từ https://vb-audio.com/Cable/.
 2. Trong Timbre, chọn đầu ra là "CABLE Input".
 3. Trong Discord / Zalo / game, chọn mic là **"CABLE Output"**.
 

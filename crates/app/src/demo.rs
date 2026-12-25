@@ -93,7 +93,7 @@ fn dev(name: &str, rate: u32, is_default: bool) -> DeviceInfo {
     }
 }
 
-/// `TIMBRE_DEMO_CABLE=missing|downloading|launched|failed|failed-hash|failed-uac`: giả lập nhánh Windows
+/// `TIMBRE_DEMO_CABLE=missing|downloading|ready|failed|failed-hash`: giả lập nhánh Windows
 /// khi chưa có VB-Cable để chụp từng trạng thái cài mà không tải thật.
 pub fn cable_mode() -> Option<CableUi> {
     if !enabled() {
@@ -105,10 +105,9 @@ pub fn cable_mode() -> Option<CableUi> {
             done: timbre_platform::cable::PACK_SIZE * 42 / 100 + 1,
             total: timbre_platform::cable::PACK_SIZE,
         }),
-        "launched" => Some(CableUi::Launched),
+        "ready" => Some(CableUi::Ready),
         "failed" => Some(CableUi::Failed(CableFail::Network)),
         "failed-hash" => Some(CableUi::Failed(CableFail::Mismatch)),
-        "failed-uac" => Some(CableUi::Failed(CableFail::Declined)),
         _ => None,
     }
 }

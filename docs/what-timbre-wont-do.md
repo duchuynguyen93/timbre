@@ -14,20 +14,21 @@ Timbre đổi **chất giọng** (nam/nữ, trẻ/già, hiệu ứng), và để
 
 ## Cài VB-Cable im lặng, hoặc đóng gói VB-Cable vào bộ cài Timbre
 
-Nút "Cài mic ảo (VB-Cable)" chỉ tải gói chính thức của VB-Audio, kiểm SHA-256 rồi **mở bộ cài gốc của họ**; bạn
-tự bấm Install Driver. Timbre không truyền cờ cài im lặng (`-i`, `-h`...) hay tham số nào, không tự bấm thay bạn.
+Nút "Cài mic ảo (VB-Cable)" chỉ tải gói chính thức của VB-Audio, kiểm SHA-256, giải nén rồi **mở thư mục chứa bộ
+cài gốc của họ**; bạn tự chạy bộ cài và bấm Install Driver. Timbre không chạy bộ cài, không truyền cờ cài im lặng
+(`-i`, `-h`...), không tự bấm thay bạn.
 Điều khoản VB-Cable cấm tích hợp nó vào quy trình cài của phần mềm khác khi chưa được tác giả đồng ý, nên Timbre
 cũng không nhét VB-Cable vào bộ cài Timbre. VB-CABLE là donationware: dùng thấy hữu ích thì ủng hộ VB-Audio.
 
-## Tự nâng quyền quản trị
+## Xin hay tự nâng quyền quản trị
 
-Timbre chạy bằng quyền người dùng thường và không bao giờ tự nâng quyền. Việc cần quyền quản trị (cài VB-Cable)
-chỉ xảy ra khi bạn bấm cài, qua hộp UAC của Windows, và chỉ áp cho bộ cài của VB-Audio chứ không phải Timbre.
+Timbre chạy bằng quyền người dùng thường và không bao giờ xin quyền admin, kể cả để cài VB-Cable. Việc cần quyền
+quản trị (cài hoặc gỡ driver VB-Cable) do bạn tự làm: chuột phải bộ cài của VB-Audio > **Run as administrator**.
 
 ## Tự cập nhật khi bạn chưa bấm
 
 Timbre kiểm tra bản mới tự động (tắt được) nhưng **không bao giờ tự tải hay tự cài**. Chỉ khi bạn bấm "Cập nhật"
-nó mới tải bộ cài, kiểm SHA-256 do GitHub công bố rồi chạy. Không có dịch vụ nền, không có tác vụ lên lịch, không
+nó mới tải bộ cài, kiểm SHA-256 do GitHub công bố rồi chạy (bản portable thì chỉ mở trang tải). Không có dịch vụ nền, không có tác vụ lên lịch, không
 cập nhật khi app đang tắt.
 
 ## Khôi phục băng thông bị mất của mic băng hẹp

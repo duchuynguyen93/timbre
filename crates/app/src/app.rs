@@ -797,7 +797,7 @@ impl TimbreApp {
         cx.notify();
     }
 
-    /// Bấm "Cài mic ảo": tải + kiểm + mở bộ cài gốc của VB-Audio trên thread nền.
+    /// Bấm "Cài mic ảo": tải + kiểm + giải nén rồi mở Explorer chỉ vào bộ cài, trên thread nền.
     pub fn install_cable(&mut self, cx: &mut Context<Self>) {
         if self.demo || self.cable_job.is_some() || !self.cable_install_supported() {
             return;
@@ -963,7 +963,8 @@ impl TimbreApp {
     }
 
     /// Bấm "Cập nhật": tải bộ cài + kiểm SHA-256 + chạy nó rồi thoát (thread nền, xem
-    /// `update_install`). Không có bộ cài tải được hoặc không phải Windows thì mở trang tải như trước.
+    /// `update_install`). Không có bộ cài tải được hoặc không phải Windows thì mở trang tải như trước; bản portable cũng mở
+    /// trang tải, kèm thông báo.
     pub fn start_update(&mut self, cx: &mut Context<Self>) {
         if self.demo || self.update_job.is_some() {
             return;
@@ -973,6 +974,12 @@ impl TimbreApp {
             cx.open_url(&release.url);
             return;
         };
+        if update::current_install_kind() == update::InstallKind::Portable {
+            cx.open_url(&release.url);
+            self.push_notice(NoticeKind::Info, texts::t().update_portable.to_owned());
+            cx.notify();
+            return;
+        }
         let size = installer.size;
         match UpdateJob::start(installer) {
             Ok(job) => {

@@ -44,6 +44,10 @@ Filename: "{app}\timbre.exe"; Description: "{cm:LaunchProgram,Timbre}"; Flags: n
 ; Cap nhat im lang (tu Timbre): mo lai app sau khi cai xong. Cai co giao dien thi dung muc o tren.
 Filename: "{app}\timbre.exe"; Flags: nowait skipifnotsilent
 
+[UninstallDelete]
+; Loi tat "Khoi dong cung Windows" do app tu tao (crates/platform/src/autostart).
+Type: files; Name: "{userstartup}\Timbre.lnk"
+
 [Code]
 const
   MutexName = 'Local\Timbre.SingleInstance';
@@ -82,6 +86,26 @@ begin
         Result := False;
         Exit;
       end;
+    end;
+  end;
+end;
+
+{ Go cai dat cung phai cho Timbre thoat, neu khong exe dang chay se bi bo lai. }
+function InitializeUninstall(): Boolean;
+begin
+  Result := True;
+  if UninstallSilent then
+  begin
+    Result := not TimbreRunning();
+    exit;
+  end;
+  while TimbreRunning() do
+  begin
+    if MsgBox('Timbre is still running. Quit it from the tray icon (right-click > Quit), then click Retry.',
+      mbInformation, MB_RETRYCANCEL) = IDCANCEL then
+    begin
+      Result := False;
+      Exit;
     end;
   end;
 end;
