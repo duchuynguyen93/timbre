@@ -28,17 +28,18 @@ Timbre **không** tạo thiết bị âm thanh. Để đưa giọng vào Discord
 Cable**. Nếu máy Windows chưa có, tab Thiết bị có nút **Cài mic ảo (VB-Cable)**. Chỉ khi bạn bấm nút đó, Timbre:
 
 1. Tải gói chính thức `VBCABLE_Driver_Pack46.zip` từ `download.vb-audio.com` (khoảng 1.3 MB, tối đa 8 MB).
-2. Kiểm kích thước và SHA-256 với giá trị đã ghim trong mã nguồn; không khớp thì xoá file và không chạy gì.
+2. Kiểm kích thước và SHA-256 với giá trị đã ghim trong mã nguồn; không khớp thì xoá file và dừng, không giải nén.
 3. Giải nén đủ mọi file vào `%LOCALAPPDATA%\Timbre\vbcable\Pack46\`.
-4. Mở **bộ cài gốc của VB-Audio** (`VBCABLE_Setup_x64.exe`) với quyền quản trị: Windows hiện hộp UAC, **không
-   truyền tham số nào**, Timbre không chờ và không cài im lặng. Bạn tự bấm **Install Driver** trong cửa sổ của
-   VB-Audio, rồi khởi động lại máy.
+4. Mở Explorer với **bộ cài gốc của VB-Audio** (`VBCABLE_Setup_x64.exe`) được chọn sẵn. Timbre **không chạy bộ
+   cài** và không xin quyền admin. Bạn tự chuột phải file đó > **Run as administrator**, bấm **Install Driver**
+   trong cửa sổ của VB-Audio, khởi động lại máy rồi bấm **Làm mới danh sách** ở tab Thiết bị.
 
-Timbre không đóng gói VB-Cable trong bộ cài Timbre. Mọi thao tác tải/cài VB-Cable đều nằm trong lần bấm đó.
+Timbre không đóng gói VB-Cable trong bộ cài Timbre. Timbre chỉ tải và giải nén gói khi bạn bấm nút đó; việc cài
+driver do bạn tự làm.
 
-**Gỡ VB-Cable**: chạy lại `VBCABLE_Setup_x64.exe` (trong thư mục `vbcable\Pack46\` ở trên, hoặc từ gói tải về
-trên trang VB-Audio) > **Remove Driver**, rồi khởi động lại máy. Thư mục `%LOCALAPPDATA%\Timbre\vbcable\` xoá
-tay được bất cứ lúc nào (sau khi gỡ driver nếu bạn còn cần bộ cài để gỡ).
+**Gỡ VB-Cable**: tải lại gói từ https://vb-audio.com/Cable/, giải nén, chuột phải `VBCABLE_Setup_x64.exe` >
+**Run as administrator** > **Remove Driver**, rồi khởi động lại máy. Thư mục `%LOCALAPPDATA%\Timbre\vbcable\`
+xoá tay được bất cứ lúc nào.
 
 ## Chạy nền, khay, phím tắt, khởi động cùng Windows
 
@@ -52,7 +53,8 @@ tay được bất cứ lúc nào (sau khi gỡ driver nếu bạn còn cần b�
 - **Khởi động cùng Windows** (tắt sẵn): bật thì Timbre tạo shortcut `Timbre.lnk` trong thư mục Startup của riêng
   bạn (không cần quyền quản trị, không sửa registry), chạy `Timbre.exe --background` để mở thẳng xuống khay. Tắt
   tuỳ chọn thì xoá shortcut. Mỗi lần mở với tuỳ chọn này, Timbre ghi lại shortcut để trỏ đúng nếu bạn dời chương
-  trình. Gỡ tay: xoá file shortcut ở trên (hoặc tắt trong Cài đặt Windows > Ứng dụng > Khởi động).
+  trình. Gỡ cài đặt Timbre thì trình gỡ xoá luôn shortcut. Gỡ tay (ví dụ bản portable): xoá file shortcut ở trên
+  (hoặc tắt trong Cài đặt Windows > Ứng dụng > Khởi động).
 - **Tự bật đổi giọng khi khởi động** (tắt sẵn): nhớ lần trước bạn để BẬT hay TẮT và bật lại khi mở Timbre. Nếu
   thiết bị chưa sẵn lúc đó, Timbre hiện "Đang chờ thiết bị…" và tự bật khi thiết bị có mặt.
 - **Một phiên duy nhất**: mở Timbre lần hai thì phiên đang chạy hiện cửa sổ lên rồi phiên mới thoát. Dùng một
@@ -86,7 +88,8 @@ Chỉ khi bạn bấm **Cập nhật** (banner hoặc tab Cài đặt), Timbre:
 3. Chạy bộ cài với `/SILENT /SUPPRESSMSGBOXES /NORESTART`, **không nâng quyền** (bộ cài per-user), rồi lưu cài đặt
    và thoát hẳn. Bộ cài chờ Timbre thoát (tối đa 20 giây), ghi đè và mở lại Timbre.
 
-Release thiếu bộ cài hoặc thiếu mã kiểm thì nút chỉ mở trang tải. Bộ cài chưa ký số nên SmartScreen có thể cảnh
+Release thiếu bộ cài hoặc thiếu mã kiểm thì nút chỉ mở trang tải. Bản portable (không có `unins000.exe` cạnh
+exe) cũng chỉ mở trang tải kèm thông báo, không tải và không chạy bộ cài. Bộ cài chưa ký số nên SmartScreen có thể cảnh
 báo ở lần cài đầu. Timbre không bao giờ tự tải hay tự cài khi bạn chưa bấm.
 
 ## Xuất/nhập preset
@@ -100,9 +103,11 @@ báo ở lần cài đầu. Timbre không bao giờ tự tải hay tự cài khi
 - **Micro**: cần khi bật "Đổi giọng". Windows có thể hỏi/chặn ở Cài đặt > Quyền riêng tư > Micro.
 - **Mạng**: Timbre chỉ tự kết nối mạng khi tuỳ chọn "Tự kiểm tra bản mới" bật (một yêu cầu hỏi GitHub, xem mục trên; tắt được). Ngoài ra chỉ hai nút mới tải: "Cài mic ảo (VB-Cable)" (một file từ
   `download.vb-audio.com`) và "Cập nhật" (bộ cài từ GitHub Releases); nút "Mở trang tải VB-Cable" chỉ mở trình duyệt tới https://vb-audio.com/Cable/.
-- **Quyền quản trị**: chỉ cho bộ cài của VB-Audio, qua hộp UAC của Windows, khi bạn bấm cài. Timbre tự nó vẫn
-  chạy quyền thường.
+- **Quyền quản trị**: Timbre chạy quyền thường và không bao giờ xin quyền admin. Chỉ bộ cài VB-Audio cần quyền
+  đó, khi bạn tự chạy nó bằng **Run as administrator**.
 
 ## Gỡ Timbre
 
-Gỡ chương trình (trình cài đặt) rồi, nếu muốn xoá sạch, xoá các thư mục `Timbre` ở trên. Gỡ VB-Cable riêng như mục Mic ảo (Timbre gỡ không kèm gỡ driver).
+Thoát Timbre từ icon khay (nếu quên, trình gỡ sẽ nhắc), rồi gỡ chương trình (trình cài đặt); trình gỡ xoá luôn
+shortcut **Khởi động cùng Windows**. Với bản portable, tắt tuỳ chọn đó trước khi xoá thư mục. Nếu muốn xoá sạch,
+xoá các thư mục `Timbre` ở trên. Gỡ VB-Cable riêng như mục Mic ảo (Timbre gỡ không kèm gỡ driver).

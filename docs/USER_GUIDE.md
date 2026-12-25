@@ -1,6 +1,6 @@
 # Hướng dẫn sử dụng Timbre
 
-Đối chiếu với Timbre **0.2.0** (Windows). Timbre đổi giọng mic theo thời gian thực và phát giọng đã đổi
+Đối chiếu với bản Timbre sau **0.2.0** (đang phát triển, Windows). Timbre đổi giọng mic theo thời gian thực và phát giọng đã đổi
 ra một mic ảo để dùng trong Discord, Zalo, game...
 
 ## Tải và cài
